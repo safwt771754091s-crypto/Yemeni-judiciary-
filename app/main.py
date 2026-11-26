@@ -46,6 +46,9 @@ DESCRIPTION = """
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging()
+    # Before anything binds a port or touches the database: a production process
+    # with a published credential must not come up at all.
+    settings.validate_production_settings()
     logger.info(
         "starting legal AI platform",
         extra={
@@ -74,8 +77,10 @@ async def lifespan(app: FastAPI):
 async def _bootstrap_platform() -> None:
     """Seed the owner account and the default sections on first run.
 
-    Failures are logged, never fatal: the API must still start (and the test
-    suite must still run) when no database is configured.
+    An unusable owner credential is fatal in production: a published default is
+    equivalent to no authentication, and the platform must not come up looking
+    healthy with it. Everything else stays non-fatal — the API must still start
+    (and the suite must still run) when no database is configured.
     """
     try:
         created = await auth_service.ensure_owner()
@@ -85,6 +90,11 @@ async def _bootstrap_platform() -> None:
             for section in DEFAULT_SECTIONS:
                 await section_repository.create(dict(section))
             logger.info("default sections created", extra={"count": len(DEFAULT_SECTIONS)})
+    except RuntimeError as exc:
+        # Only the credential guard raises this, and it is raised before any row
+        # is written, so refusing to start leaves the database untouched.
+        logger.critical("refusing to start: unsafe owner credential", extra={"error": str(exc)})
+        raise
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning("platform bootstrap skipped", extra={"error": str(exc)})
 

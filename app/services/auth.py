@@ -99,13 +99,15 @@ class AuthService:
         """Create the owner account when the platform has no users yet.
 
         Returns the created user, or ``None`` when an owner already exists.
+        Raises when the configured password is unusable in this environment, so a
+        production deployment cannot silently seed a published credential.
         """
         existing = await self.users.get_by_username(settings.owner_username)
         if existing is not None:
             return None
         owner = await self.users.create(
             username=settings.owner_username,
-            password=settings.owner_password,
+            password=settings.owner_seed_password,
             role=Role.OWNER,
             full_name=settings.owner_full_name,
             email=settings.owner_email,

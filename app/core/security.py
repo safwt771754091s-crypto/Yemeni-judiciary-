@@ -42,8 +42,16 @@ def hash_password(password: str) -> str:
     )
 
 
-def verify_password(password: str, stored: str) -> bool:
-    """Constant-time check of a password against a stored hash."""
+def verify_password(password: str, stored: str | None) -> bool:
+    """Constant-time check of a password against a stored hash.
+
+    A ``None`` or empty hash means the account has no usable credential — the
+    state a restore without credentials leaves behind — and must fail the check
+    rather than raise. ``dict.get(key, default)`` returns the stored ``None``, so
+    the default never applied and an unusable account produced a 500 on login.
+    """
+    if not stored:
+        return False
     try:
         algorithm, rounds, salt_b64, digest_b64 = stored.split("$")
         if algorithm != "pbkdf2_sha256":
@@ -66,6 +74,29 @@ def validate_password_strength(password: str) -> None:
         raise ValidationError("كلمة المرور يجب أن تكون 8 أحرف على الأقل")
     if password.isdigit() or password.isalpha():
         raise ValidationError("كلمة المرور يجب أن تجمع بين الحروف والأرقام")
+
+
+# Credentials that shipped as defaults in this repository or its documentation.
+# They are published, so they are equivalent to no password at all: the guard in
+# ``app/core/config.py`` refuses to seed an owner with any of them in production.
+# Kept here, beside the password policy, so the list has one home.
+KNOWN_DEFAULT_PASSWORDS: frozenset[str] = frozenset(
+    {
+        "Owner@Yemen2026",
+        "owner",
+        "changeme",
+        "password",
+        "admin",
+        "12345678",
+    }
+)
+
+
+def is_known_default_password(password: str) -> bool:
+    """True when ``password`` is a published default, compared case-insensitively."""
+    return (password or "").strip().lower() in {
+        candidate.lower() for candidate in KNOWN_DEFAULT_PASSWORDS
+    }
 
 
 def random_token(nbytes: int = 32) -> str:

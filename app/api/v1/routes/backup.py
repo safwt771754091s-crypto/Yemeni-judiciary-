@@ -15,7 +15,8 @@ from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.api.deps import BackupDep, CurrentUserDep, require_permission
+from app.api.deps import BackupDep, CurrentUserDep, require_owner, require_permission
+from app.db.repositories import case_repository
 from app.schemas.backup import BackupSummary, RestoreResult
 
 router = APIRouter(prefix="/backup", tags=["backup"])
@@ -34,8 +35,11 @@ class RestoreRequest(BaseModel):
         description="التحقق فقط دون كتابة أي بيانات",
     )
     include_credentials: bool = Field(
-        default=True,
-        description="استعادة بصمات كلمات المرور (تُعطَّل حسابات بلا كلمة مرور)",
+        default=False,
+        description=(
+            "استعادة بصمات كلمات المرور من النسخة (يتطلب صلاحية المالك). "
+            "مُعطَّل افتراضياً: تُستعاد الحسابات معطَّلة حتى يُعاد تعيين كلمتها."
+        ),
     )
 
 
@@ -58,13 +62,35 @@ async def export(
     backup: BackupDep,
     user: CurrentUserDep,
     include_credentials: bool = Query(
-        default=True,
-        description="تضمين بصمات كلمات المرور المُعمّاة (PBKDF2) لاستعادة الحسابات",
+        default=False,
+        description=(
+            "تضمين بصمات كلمات المرور (PBKDF2) لاستعادة الحسابات. "
+            "مُعطَّل افتراضياً: النسخة تُشارَك للفحص بلا أسرار. "
+            "يتطلب صلاحية المالك."
+        ),
     ),
 ) -> Response:
+    # A snapshot without hashes restores accounts as inactive, which is
+    # recoverable; a leaked snapshot with hashes is an offline-cracking target for
+    # every account on the platform. Exporting them is therefore an owner-only
+    # action, not something an admin's backup permission implies.
+    if include_credentials:
+        require_owner(user)
     snapshot = await backup.export(include_credentials=include_credentials)
     body = backup.export_bytes(snapshot)
     stamp = snapshot.created_at.strftime("%Y%m%d-%H%M%S")
+    # Exporting the whole platform is exactly the kind of access that must be
+    # attributable afterwards, whatever it contained.
+    await case_repository.audit(
+        "backup",
+        "exported",
+        None,
+        actor=user.get("username"),
+        payload={
+            "include_credentials": include_credentials,
+            "counts": snapshot.counts.model_dump(),
+        },
+    )
     return Response(
         content=body,
         media_type="application/json; charset=utf-8",
@@ -82,6 +108,10 @@ async def export(
     dependencies=[Depends(require_permission("backup.manage"))],
 )
 async def restore(payload: RestoreRequest, backup: BackupDep, user: CurrentUserDep) -> RestoreResult:
+    # Reinstating stored password hashes is the same escalation as exporting
+    # them: it lets whoever supplies the file decide which credentials are valid.
+    if payload.include_credentials:
+        require_owner(user)
     return await backup.restore(
         payload.snapshot,
         replace=payload.replace,

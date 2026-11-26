@@ -149,7 +149,11 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 720
     # The platform owner, seeded on startup if the users table is empty.
     owner_username: str = "owner"
-    owner_password: str = "Owner@Yemen2026"
+    # No default. In production this MUST come from OWNER_PASSWORD; the seed is
+    # refused when it is empty (see ``owner_seed_password``). Outside production
+    # the development fallback below keeps `pytest` and a fresh checkout
+    # runnable without configuration.
+    owner_password: str = ""
     owner_email: str | None = None
     owner_full_name: str = "مالك المنصة"
 
@@ -321,6 +325,71 @@ class Settings(BaseSettings):
                 "JWT_SECRET must be set to a strong random value in production"
             )
         return self.jwt_secret
+
+    # The development seed. Deliberately not a module constant that a production
+    # deployment could inherit by accident: ``owner_seed_password`` only reaches
+    # it after the production checks below have run.
+    _DEV_OWNER_PASSWORD = "Owner@Yemen2026"
+
+    @property
+    def owner_seed_password(self) -> str:
+        """The password to seed the first owner with, or raise if it is unsafe.
+
+        In production the password must be supplied explicitly and must not be a
+        credential this repository publishes — anyone who can read the source
+        would otherwise become the platform owner. A missing OWNER_PASSWORD is a
+        misconfiguration, not a reason to fall back to a default, so it fails
+        rather than seeds.
+
+        Outside production the published development seed is allowed so a fresh
+        checkout and the test suite still run without configuration.
+        """
+        from app.core.security import is_known_default_password, validate_password_strength
+
+        password = (self.owner_password or "").strip()
+        if self.is_production:
+            if not password:
+                raise RuntimeError(
+                    "OWNER_PASSWORD must be set in production: refusing to seed the "
+                    "platform owner with a default or empty password"
+                )
+            if is_known_default_password(password):
+                raise RuntimeError(
+                    "OWNER_PASSWORD is a published default and is public knowledge; "
+                    "set a unique password in production"
+                )
+            try:
+                validate_password_strength(password)
+            except Exception as exc:  # ValidationError, without importing it here
+                raise RuntimeError(f"OWNER_PASSWORD is too weak for production: {exc}") from exc
+            return password
+        return password or self._DEV_OWNER_PASSWORD
+
+    def validate_production_settings(self) -> None:
+        """Fail fast on unsafe configuration when running in production.
+
+        Checked at startup, not lazily at first use: a production deployment with
+        an owner row already in the database would otherwise never reach
+        ``owner_seed_password``, and would serve traffic with a credential this
+        repository publishes. Both guards are evaluated so an operator sees every
+        problem at once instead of one per restart.
+        """
+        if not self.is_production:
+            return
+        problems: list[str] = []
+        for label, probe in (
+            ("JWT_SECRET", lambda: self.auth_secret),
+            ("OWNER_PASSWORD", lambda: self.owner_seed_password),
+        ):
+            try:
+                probe()
+            except RuntimeError as exc:
+                problems.append(f"{label}: {exc}")
+        if problems:
+            raise RuntimeError(
+                "unsafe production configuration — refusing to start: "
+                + "; ".join(problems)
+            )
 
 
 @lru_cache

@@ -138,7 +138,8 @@ LLM_API_KEY=sk-...
 # المصادقة — إلزامي في الإنتاج
 JWT_SECRET=<قيمة عشوائية قوية: python -c "import secrets;print(secrets.token_urlsafe(48))">
 OWNER_USERNAME=owner
-OWNER_PASSWORD=<كلمة مرور قوية، غيّرها بعد أول دخول>
+# إلزامي في الإنتاج: الإنتاج يرفض الإقلاع إذا كان فارغاً أو كلمة مرور منشورة.
+OWNER_PASSWORD=<كلمة مرور فريدة قوية: python -c "import secrets;print(secrets.token_urlsafe(24))">
 
 # التسجيل الذاتي (اختياري) — يسمح للمستخدمين بإنشاء حساباتهم بأنفسهم
 ALLOW_SELF_SIGNUP=true
@@ -391,7 +392,9 @@ make offline            # أو: OFFLINE=1 PORT=12000 ./scripts/serve_public.sh
 > الإنتاجي مع صياغة غنية، استخدم نموذجاً محلياً مفتوحاً (مثل Ollama) عبر
 > `LLM_PROVIDER=openai_compatible` مع `LLM_BASE_URL=http://localhost:11434/v1`.
 
-> ⚠️ **قبل الفتح للعامة:** غيّر `OWNER_PASSWORD` الافتراضية فور أول دخول، واضبط
+> ⚠️ **قبل الفتح للعامة:** يجب ضبط `OWNER_PASSWORD` بقيمة فريدة قوية — الإنتاج
+> **يرفض الإقلاع** إذا كانت فارغة أو مساوية لأي كلمة مرور منشورة في هذا المستودع
+> (مثل `Owner@Yemen2026`). غيّرها مرة أخرى من لوحة الإدارة بعد أول دخول، واضبط
 > `LLM_PROVIDER`/`EMBEDDING_PROVIDER` على مزوّد حقيقي بمفتاح API. القيم الافتراضية
 > (`mock`/`hash`) تعمل بلا شبكة لكنها للتطوير والاختبار فقط.
 
