@@ -80,6 +80,40 @@ async def test_markdown_contains_all_four_judgment_sections(seeded_store, sample
     assert "باسم الشعب" in markdown
 
 
+async def test_a_repeated_article_number_is_attributed_to_every_code_that_has_it():
+    """The verdict must name the statute, and a shared article number is not one statute.
+
+    «المادة (146)» exists in both the Civil Code and the Evidence Law. The verdict
+    builder used to index citations by label in a dict, so the last verified
+    statute overwrote the earlier one and the ruling was bound to a single,
+    arbitrary code. Every distinct statute behind a cited label must appear.
+    """
+    from app.services.judgment import _legal_basis_lines
+
+    citations = [
+        {
+            "article_label": "المادة (146)",
+            "law_title": "قرار جمهوري بالقانون رقم (21) لسنة 1992م بشأن الإثبات",
+            "law_number": "21",
+        },
+        {
+            "article_label": "المادة (146)",
+            "law_title": "القانون المدني (قانون المعاملات المدنية) رقم (14) لسنة 2002م",
+            "law_number": "14",
+        },
+    ]
+
+    lines = _legal_basis_lines(["المادة (146)"], citations)
+
+    assert len(lines) == 2, lines
+    assert any("الإثبات" in line for line in lines), lines
+    assert any("المدني" in line for line in lines), lines
+    # Each reference must carry the article, the statute and its number/year.
+    for line in lines:
+        assert line.startswith("المادة (146) من "), line
+        assert "لسنة" in line, line
+
+
 async def test_pipeline_without_corpus_warns_and_does_not_fabricate(sample_case_payload):
     """With an empty corpus the engine must warn, not invent articles."""
     request = CaseSubmissionRequest.model_validate(sample_case_payload)

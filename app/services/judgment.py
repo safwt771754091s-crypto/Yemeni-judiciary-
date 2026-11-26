@@ -289,15 +289,23 @@ def _legal_basis_lines(labels: list[str], citations: list[Any]) -> list[str]:
     that survived validation, so every entry here is grounded. A label with no
     matching verified citation is dropped: a ruling must not cite a provision the
     draft cannot produce.
+
+    An article number is not unique across Yemeni codes — «المادة (146)» exists in
+    both the Civil Code and the Evidence Law — so a label maps to a *list* of
+    citations. Keeping only the last match would bind the ruling to whichever
+    statute happened to be verified last, silently discarding the other. Every
+    distinct statute behind the label is rendered, in validation order.
     """
-    by_label = {
-        str(_citation_field(c, "article_label") or ""): c for c in citations
-    }
+    by_label: dict[str, list[Any]] = {}
+    for citation in citations:
+        key = str(_citation_field(citation, "article_label") or "")
+        by_label.setdefault(key, []).append(citation)
     rendered: list[str] = []
     for label in labels:
-        reference = _statute_reference(by_label.get(str(label)))
-        if reference and reference not in rendered:
-            rendered.append(reference)
+        for citation in by_label.get(str(label), []):
+            reference = _statute_reference(citation)
+            if reference and reference not in rendered:
+                rendered.append(reference)
     return rendered
 
 
