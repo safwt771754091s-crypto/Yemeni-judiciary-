@@ -225,6 +225,7 @@ class AuthService:
             email=payload.get("email"),
             permissions=payload.get("permissions") or [],
             created_by=str(actor["id"]),
+            court_id=payload.get("court_id"),
         )
         created["effective_permissions"] = self.effective_permissions(created)
         return created
@@ -238,6 +239,11 @@ class AuthService:
             raise NotFoundError("المستخدم غير موجود")
         if Role(target["role"]) is Role.OWNER:
             raise ValidationError("لا يمكن تعديل حساب مالك المنصة")
+        # ``exclude_unset`` on the request means the key is present only when the
+        # caller actually sent it, so a PATCH that never mentions the court leaves
+        # the assignment alone instead of silently clearing it.
+        if "court_id" in payload:
+            payload = {**payload, "set_court": True}
         updated = await self.users.update(user_id, **payload)
         updated["effective_permissions"] = self.effective_permissions(updated)
         return updated

@@ -90,13 +90,28 @@ def test_a_lawyer_does_not_see_another_lawyers_case() -> None:
 def test_a_legacy_row_without_an_owner_is_not_exposed_to_lawyers() -> None:
     """A row written before ownership was recorded must not leak to every user.
 
-    The migration cannot infer who owned these files, so the safe default is to
-    hide them from everyone except the administrators who already see all cases.
+    The migration cannot infer who owned these files, so it moves them to the
+    quarantine holding area: hidden from every court, reachable only through the
+    explicit ``cases.review_quarantine`` grant.
     """
     scope = CaseScope(user_id=str(uuid.uuid4()), role=Role.LAWYER)
+    legacy = {**_case(owner=None), "visibility": "quarantine"}
 
-    assert scope.allows(_case(owner=None)) is False
-    assert CaseScope(user_id="admin", role=Role.ADMIN).allows(_case(owner=None)) is True
+    assert scope.allows(legacy) is False
+    # An administrator does not inherit it either: administering the platform is
+    # not standing to read files whose court was never recorded.
+    assert build_scope({"id": "admin", "role": "admin"}).allows(legacy) is False
+    # A reviewer granted the quarantine permission does reach it.
+    assert (
+        build_scope(
+            {
+                "id": "reviewer",
+                "role": "admin",
+                "permissions": ["cases.review_quarantine"],
+            }
+        ).allows(legacy)
+        is True
+    )
 
 
 def test_ownership_is_not_the_only_dimension() -> None:
@@ -139,9 +154,31 @@ def test_a_court_assignment_reaches_that_courts_cases_only() -> None:
     assert scope.allows(_case(court="محكمة استئناف عدن")) is False
 
 
-def test_an_administrator_sees_every_case() -> None:
-    assert CaseScope(user_id="a", role=Role.ADMIN).allows(_case(owner=str(uuid.uuid4())))
-    assert CaseScope(user_id="o", role=Role.OWNER).allows(_case(owner=None))
+def test_an_administrator_does_not_see_every_case() -> None:
+    """Holding an administrative role is not standing to read litigants' files.
+
+    An ``admin`` may administer users and the corpus, but sees only the cases of
+    the court they belong to. Reading every court's files needs the explicit
+    ``cases.read_all`` grant, which the owner holds and admin does not.
+    """
+    other_court_case = _case(owner=str(uuid.uuid4()), court="محكمة استئناف عدن")
+
+    # No court assignment: nothing beyond their own files.
+    assert build_scope({"id": "a", "role": "admin"}).allows(other_court_case) is False
+    # Attached to Sanaa: still not Aden's files.
+    sanaa_admin = build_scope(
+        {"id": "a", "role": "admin", "courts": ["المحكمة الابتدائية - صنعاء"]}
+    )
+    assert sanaa_admin.allows(other_court_case) is False
+    # Explicitly granted read_all: every court.
+    assert (
+        build_scope({"id": "a", "role": "admin", "permissions": ["cases.read_all"]}).allows(
+            other_court_case
+        )
+        is True
+    )
+    # The owner holds every permission, so it still sees everything.
+    assert build_scope({"id": "o", "role": "owner"}).allows(other_court_case) is True
 
 
 def test_the_scope_is_derived_from_the_user_record() -> None:

@@ -114,6 +114,13 @@ class CaseSubmissionRequest(BaseModel):
         ),
     )
     court_name: str = "المحكمة الابتدائية"
+    court_id: uuid.UUID | None = Field(
+        default=None,
+        description=(
+            "معرّف المحكمة في سجل المحاكم. عند إغفاله يُستنتج من اسم المحكمة، "
+            "أو من محكمة المستخدم المُقدِّم؛ وإن تعذّر ذلك تُحفظ القضية في نطاق المراجعة."
+        ),
+    )
     circuit: str | None = None
     judge_name: str | None = None
     subject_matter: str = Field(min_length=2, description="موضوع الدعوى")
@@ -182,6 +189,7 @@ class CaseRecord(ORMModel):
     case_number: str | None = None
     case_type: str
     court_name: str
+    court_id: uuid.UUID | None = None
     judge_name: str | None = None
     status: str
     plaintiff_name: str

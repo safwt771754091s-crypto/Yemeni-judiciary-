@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core.case_access import build_scope
 from app.core.logging import get_logger
 from app.core.permissions import (
     PORTAL_KEYS,
@@ -79,7 +80,7 @@ class PortalService:
             if tool["permission"] in effective or role is Role.OWNER
         ]
         corpus = await self._corpus_summary()
-        recent = await self._recent_cases()
+        recent = await self._recent_cases(user)
 
         return {
             "user": {
@@ -139,9 +140,14 @@ class PortalService:
             "articles": total_articles,
         }
 
-    async def _recent_cases(self, limit: int = 5) -> list[dict[str, Any]]:
+    async def _recent_cases(
+        self, user: dict[str, Any], limit: int = 5
+    ) -> list[dict[str, Any]]:
+        # The portal shows the caller's own slice of activity, not the platform's:
+        # a case number and its subject matter are already litigant information,
+        # so the same scope that guards the cases API guards this summary.
         try:
-            cases = await case_repository.list_cases(limit=limit)
+            cases = await case_repository.list_cases(limit=limit, scope=build_scope(user))
         except Exception:  # pragma: no cover - defensive
             return []
         return [

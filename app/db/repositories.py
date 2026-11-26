@@ -13,13 +13,29 @@ from typing import Any
 import asyncpg
 from pydantic import BaseModel
 
-from app.core.case_access import CaseScope, unrestricted_scope
+from app.core.case_access import (
+    VISIBILITY_COURT,
+    VISIBILITY_QUARANTINE,
+    CaseScope,
+    unrestricted_scope,
+)
 from app.core.config import settings
-from app.core.errors import ValidationError
+from app.core.errors import ForbiddenError, ValidationError
 from app.core.logging import get_logger
 from app.db.pool import database
 
 logger = get_logger(__name__)
+
+
+def _is_uuid(value: str | None) -> bool:
+    """Whether ``value`` is a real UUID, so it can be bound to a uuid column."""
+    if not value:
+        return False
+    try:
+        uuid.UUID(str(value))
+    except (ValueError, TypeError):
+        return False
+    return True
 
 
 def _now() -> datetime:
@@ -66,17 +82,28 @@ class CaseRepository:
         *,
         scope: CaseScope | None = None,
     ) -> dict[str, Any]:
-        """Persist a case file, recording its owner.
+        """Persist a case file, recording its owner and its court.
 
         ``scope`` identifies the submitting user so the row records who owns it.
         A system caller (the pipeline) passes no scope and the row is written
-        without an owner, which :class:`CaseScope` treats as visible to
-        administrators only.
+        without an owner.
+
+        ``court_id`` is resolved from the payload when the caller named a court,
+        and otherwise from the submitter's own court assignment. When neither
+        yields a registered court the row is written as ``quarantine``: it is
+        then reachable only by its owner and by an explicit quarantine reviewer,
+        never by every court, because an unknown court cannot be attributed.
         """
         owner_id = scope.user_id if scope is not None else None
+        court_id = await self._resolve_court(payload, scope)
+        visibility = payload.get("visibility") or (
+            VISIBILITY_COURT if court_id else VISIBILITY_QUARANTINE
+        )
         if self.persistent:
             try:
-                return await self._create_case_pg(payload, owner_id=owner_id)
+                return await self._create_case_pg(
+                    payload, owner_id=owner_id, court_id=court_id, visibility=visibility
+                )
             except asyncpg.UniqueViolationError as exc:
                 raise ValidationError(
                     f"رقم القضية «{payload.get('case_number')}» مسجَّل مسبقاً",
@@ -90,14 +117,45 @@ class CaseRepository:
             "jurisdiction": payload.get("jurisdiction", settings.jurisdiction),
             "status": payload.get("status", "submitted"),
             "created_by": owner_id,
+            "court_id": court_id,
+            "visibility": visibility,
             "created_at": _now(),
             "updated_at": _now(),
         }
         self._cases[case_id] = record
         return record
 
+    async def _resolve_court(
+        self, payload: dict[str, Any], scope: CaseScope | None
+    ) -> str | None:
+        """The registered court for a new case, or ``None`` when it is unknown."""
+        from app.db.court_repository import court_repository
+
+        explicit = payload.get("court_id")
+        if explicit:
+            resolved = await court_repository.resolve_id(court_id=str(explicit))
+            if resolved:
+                if scope is not None and not scope.may_file_into(resolved):
+                    raise ForbiddenError("لا تملك صلاحية فتح قضية في محكمة أخرى")
+                return resolved
+        resolved = await court_repository.resolve_id(name_ar=payload.get("court_name"))
+        if resolved:
+            if scope is not None and not scope.may_file_into(resolved):
+                raise ForbiddenError("لا تملك صلاحية فتح قضية في محكمة أخرى")
+            return resolved
+        # Fall back to the submitter's own court: a clerk filing on their court's
+        # behalf does not repeat the court name in every payload.
+        if scope is not None and len(scope.court_ids) == 1:
+            return next(iter(scope.court_ids))
+        return None
+
     async def _create_case_pg(
-        self, payload: dict[str, Any], *, owner_id: str | None = None
+        self,
+        payload: dict[str, Any],
+        *,
+        owner_id: str | None = None,
+        court_id: str | None = None,
+        visibility: str = VISIBILITY_COURT,
     ) -> dict[str, Any]:
         payload = {k: _jsonable(v) for k, v in payload.items()}
         row = await database.fetchrow(
@@ -106,9 +164,9 @@ class CaseRepository:
                 case_number, case_type, court_name, circuit, judge_name, jurisdiction,
                 status, plaintiff_name, plaintiff_details, defendant_name, defendant_details,
                 plaintiff_claims, defendant_responses, subject_matter, claim_value, currency,
-                facts_summary, extra, created_by
+                facts_summary, extra, created_by, court_id, visibility
             ) values ($1,$2,$3,$4,$5,$6,$7::case_status,$8,$9::jsonb,$10,$11::jsonb,
-                      $12::jsonb,$13::jsonb,$14,$15,$16,$17,$18::jsonb,$19)
+                      $12::jsonb,$13::jsonb,$14,$15,$16,$17,$18::jsonb,$19,$20,$21)
             returning *
             """,
             payload.get("case_number"),
@@ -130,6 +188,8 @@ class CaseRepository:
             payload.get("facts_summary"),
             payload.get("extra") or {},
             uuid.UUID(owner_id) if owner_id else None,
+            uuid.UUID(court_id) if court_id else None,
+            visibility,
         )
         return dict(row)
 
@@ -163,20 +223,35 @@ class CaseRepository:
         if scope is None:
             scope = unrestricted_scope()
         if self.persistent:
-            rows = await database.fetch(
-                "select * from cases order by created_at desc limit $1 offset $2",
-                limit,
-                offset,
-            )
-            records = [dict(r) for r in rows]
             if scope.sees_every_case:
-                return records
-            # The scope is a Python predicate because it spans jsonb (assignees)
-            # and a role-derived case-type limit that SQL cannot express without
-            # duplicating the rules. Filtering a page rather than the whole table
-            # would return short pages, so a restricted caller pages in Python.
-            rows = await database.fetch("select * from cases order by created_at desc")
-            return [r for r in (dict(x) for x in rows) if scope.allows(r)][offset : offset + limit]
+                rows = await database.fetch(
+                    "select * from cases order by created_at desc limit $1 offset $2",
+                    limit,
+                    offset,
+                )
+                return [dict(r) for r in rows]
+            # SQL narrows, Python decides. The prefilter is a strict superset of
+            # what the scope admits (owner, assignee, same court, quarantine), so
+            # it never hides a row the scope would allow; the authoritative
+            # predicate still runs below because the rules span jsonb and
+            # role-derived case types that SQL cannot express without duplicating
+            # them. Paging happens after filtering so a restricted caller does not
+            # receive short pages.
+            rows = await database.fetch(
+                """
+                select * from cases
+                 where created_by = $1
+                    or extra -> 'assignees' @> to_jsonb($1::text)
+                    or court_id = any($2::uuid[])
+                    or (visibility = 'quarantine' and $3::boolean)
+                 order by created_at desc
+                """,
+                uuid.UUID(scope.user_id) if _is_uuid(scope.user_id) else None,
+                [uuid.UUID(c) for c in scope.court_ids if _is_uuid(c)],
+                scope.reviews_quarantine,
+            )
+            records = [r for r in (dict(x) for x in rows) if scope.allows(r)]
+            return records[offset : offset + limit]
         records = sorted(self._cases.values(), key=lambda c: c["created_at"], reverse=True)
         visible = [c for c in records if scope.allows(c)]
         return visible[offset : offset + limit]
@@ -189,6 +264,36 @@ class CaseRepository:
                 return int(await database.fetchval("select count(*) from cases") or 0)
             return len(self._cases)
         return len(await self.list_cases(limit=10_000, scope=scope))
+
+    async def assign_court(
+        self, case_id: str, court_id: str, *, court_name: str | None = None
+    ) -> dict[str, Any] | None:
+        """Attach a case to a registered court and take it out of quarantine.
+
+        This is the only path that resolves a legacy file's court, and it is a
+        deliberate reviewer action, never an automatic inference. The court name
+        is refreshed alongside the id so the display value and the authoritative
+        link cannot drift apart.
+        """
+        if self.persistent:
+            row = await database.fetchrow(
+                "update cases set court_id = $2, court_name = coalesce($3, court_name), "
+                "visibility = 'court', updated_at = now() "
+                "where id = $1 returning *",
+                uuid.UUID(case_id),
+                uuid.UUID(court_id),
+                court_name,
+            )
+            return dict(row) if row else None
+        record = self._cases.get(case_id)
+        if record is None:
+            return None
+        record["court_id"] = court_id
+        if court_name:
+            record["court_name"] = court_name
+        record["visibility"] = VISIBILITY_COURT
+        record["updated_at"] = _now()
+        return dict(record)
 
     async def update_case_status(
         self, case_id: str, status: str, *, scope: CaseScope | None = None
@@ -293,7 +398,15 @@ class CaseRepository:
                         }
                     )
 
-    async def list_evidence(self, case_id: str) -> list[dict[str, Any]]:
+    async def list_evidence(
+        self, case_id: str, *, scope: CaseScope | None = None
+    ) -> list[dict[str, Any]]:
+        # Evidence is the most sensitive record in the file (medical reports,
+        # contracts, witness statements), so it follows the case's boundary. The
+        # guard lives here rather than only in a route so that a future caller
+        # cannot read it unscoped by accident.
+        if scope is not None and await self.get_case(case_id, scope=scope) is None:
+            return []
         if self.persistent:
             rows = await database.fetch(
                 "select * from case_evidence where case_id = $1 order by created_at",
