@@ -63,9 +63,10 @@ async def test_full_pipeline_produces_grounded_judgment(seeded_store, sample_cas
         )
 
     # Grounding is a claim about relevance, not merely that something was
-    # retrieved: an empty corpus is the only case that scores 0.0, and a draft
-    # that engages only some of the retrieved statutes scores strictly below 1.0.
-    assert 0.0 < response.grounding_score <= 1.0
+    # retrieved. In this fixture every citation the draft makes resolves to a
+    # retrieved statute, so a fully grounded draft must score exactly 1.0; a
+    # weaker bound would pass on a draft that cited nothing relevant.
+    assert response.grounding_score == 1.0
     assert len(response.evidence_analysis) == len(sample_case_payload["evidence"])
 
 
