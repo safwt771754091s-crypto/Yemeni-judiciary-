@@ -19,10 +19,14 @@ from app.core.errors import GroundingError
 from app.core.logging import get_logger
 from app.core.money import DEFAULT_CURRENCY, format_money
 from app.core.text_utils import format_law_title
-from app.llm import embeddings as embeddings_module
 from app.llm.chains import build_judgment_chain, build_reasoning_blocks
 from app.llm.prompts import build_commercial_block
-from app.llm.validator import GroundingReport, strip_unverified_reasoning, validate_citations
+from app.llm.validator import (
+    GroundingReport,
+    citation_floor,
+    strip_unverified_reasoning,
+    validate_citations,
+)
 from app.schemas.judgment import JudgmentDraft, JudgmentDraftEnvelope
 
 logger = get_logger(__name__)
@@ -107,9 +111,7 @@ class JudgmentService:
     @staticmethod
     def _citation_floor() -> float:
         """The relevance floor for a citation, on the active embedder's scale."""
-        provider = embeddings_module.embedding_provider
-        scale = getattr(provider, "citation_threshold_scale", 1.0)
-        return round(settings.min_citation_score * scale, 4)
+        return citation_floor()
 
     def _coerce_draft(self, payload: dict[str, Any], case: dict[str, Any]) -> JudgmentDraft:
         """Validate the LLM output, filling mandatory fields from the case file."""

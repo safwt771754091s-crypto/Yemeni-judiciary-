@@ -12,7 +12,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.core.config import settings
 from app.core.text_utils import normalize_arabic, to_western_digits
+from app.llm import embeddings as embeddings_module
 
 _ARTICLE_NUM = re.compile(r"(\d{1,5})")
 
@@ -78,6 +80,24 @@ def _quote_matches(quote: str, content: str, *, min_overlap: float = 0.55) -> bo
         return True
     c_terms = set(c.split())
     return len(q_terms & c_terms) / len(q_terms) >= min_overlap
+
+
+def citation_floor() -> float:
+    """The relevance floor a citation must clear, on the active embedder's scale.
+
+    ``min_citation_score`` is calibrated on a semantic embedder's cosine scale.
+    The offline hashing embedder measures shared n-grams and compresses
+    similarity into a much lower band, so the same number would reject every
+    article; ``citation_threshold_scale`` rescales the floor per embedder.
+
+    Every caller that validates citations uses this, so the judgment, the
+    assistant and the drafting path apply one relevance policy. Passing no floor
+    at all accepted any retrieved article — however weakly related — as a
+    citation and let ``grounding_score`` read 1.0 on an ungrounded document.
+    """
+    provider = embeddings_module.embedding_provider
+    scale = getattr(provider, "citation_threshold_scale", 1.0)
+    return round(settings.min_citation_score * scale, 4)
 
 
 def validate_citations(
