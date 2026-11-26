@@ -35,6 +35,13 @@ os.environ["EMBEDDING_PROVIDER"] = "hash"
 os.environ["LLM_PROVIDER"] = "mock"
 os.environ["N8N_ENABLED"] = "false"
 os.environ["APP_ENV"] = "test"
+# A retry test must not sleep on the production backoff. With the default 2s
+# base, the exponential backoff alone cost ~9s of the suite, and a test that
+# exhausted the retry budget would sleep for minutes and be killed by the pytest
+# timeout instead of failing on its assertion. Only the exponential base is
+# zeroed; the ceiling stays at its real value so the provider "retry after" hint
+# is still clamped and asserted as production behaviour.
+os.environ["LLM_RETRY_BASE_DELAY_SECONDS"] = "0"
 
 # The tests speak only to loopback. A connection that slips through to a real
 # host must fail in seconds, not block until the OS gives up and the run times

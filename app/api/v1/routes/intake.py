@@ -16,6 +16,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile, status
 
 from app.api.deps import CurrentUserDep, N8NDep
+from app.core.case_access import build_scope
 from app.core.config import settings
 from app.core.errors import ValidationError
 from app.core.legal_lexicon import CASE_TYPES, case_type_label
@@ -77,7 +78,7 @@ async def submit_intake(
     include_full_text: Annotated[bool, Form()] = False,
     x_n8n_secret: Annotated[str | None, Header(alias="X-N8N-Secret")] = None,
 ) -> IntakeResponse:
-    if not n8n.verify_token(x_n8n_secret):
+    if not n8n.inbound_allowed(x_n8n_secret):
         raise HTTPException(status_code=401, detail="X-N8N-Secret غير صحيح")
 
     import time
@@ -167,6 +168,7 @@ async def submit_intake(
         warnings=warnings,
         combined_text=combined,
         started=started,
+        scope=build_scope(user),
     )
 
     if response.judgment_id:

@@ -4,12 +4,18 @@ POST /ingestion/text        - ingest one statute (chunk + embed + store)
 POST /ingestion/batch       - ingest several statutes in one call
 POST /ingestion/upload      - upload a .txt/.md/.json statute file
 GET  /ingestion/stats       - corpus statistics
+
+The write endpoints change the corpus every judgment is grounded in, so they
+require ``corpus.ingest``. ``stats`` stays public: the landing and install pages
+call it to show the corpus size, and it exposes no legal text.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Form, UploadFile, status
+from typing import Annotated, Any
 
-from app.api.deps import IngestionDep
+from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+
+from app.api.deps import IngestionDep, require_permission
 from app.core.errors import IngestionError
 from app.core.logging import get_logger
 from app.schemas.common import SOURCE_LABELS_AR, LegalSourceType
@@ -24,6 +30,9 @@ from app.schemas.legal import (
 router = APIRouter(prefix="/ingestion", tags=["ingestion"])
 logger = get_logger(__name__)
 
+#: Only a caller who may write the corpus can ingest into it.
+CorpusWriteDep = Annotated[dict[str, Any], Depends(require_permission("corpus.ingest"))]
+
 
 @router.post(
     "/text",
@@ -31,8 +40,15 @@ logger = get_logger(__name__)
     status_code=status.HTTP_201_CREATED,
     summary="إدخال قانون/تشريع يمني (تقطيع + توليد متجهات + تخزين)",
 )
-async def ingest_text(payload: IngestTextRequest, service: IngestionDep) -> IngestResponse:
-    return await service.ingest_text(payload)
+async def ingest_text(
+    payload: IngestTextRequest, service: IngestionDep, user: CorpusWriteDep
+) -> IngestResponse:
+    response = await service.ingest_text(payload)
+    logger.info(
+        "corpus ingested",
+        extra={"actor": user.get("username"), "document_id": str(response.document_id)},
+    )
+    return response
 
 
 @router.post(
@@ -42,11 +58,16 @@ async def ingest_text(payload: IngestTextRequest, service: IngestionDep) -> Inge
     summary="إدخال مجموعة قوانين دفعة واحدة",
 )
 async def ingest_batch(
-    payload: list[IngestTextRequest], service: IngestionDep
+    payload: list[IngestTextRequest], service: IngestionDep, user: CorpusWriteDep
 ) -> list[IngestResponse]:
     if not payload:
         raise IngestionError("القائمة المُرسلة فارغة")
-    return await service.ingest_many(payload)
+    results = await service.ingest_many(payload)
+    logger.info(
+        "corpus batch ingested",
+        extra={"actor": user.get("username"), "documents": len(results)},
+    )
+    return results
 
 
 @router.post(
@@ -57,6 +78,7 @@ async def ingest_batch(
 )
 async def ingest_upload(
     service: IngestionDep,
+    user: CorpusWriteDep,
     file: UploadFile = File(..., description="ملف نصي (.txt / .md / .json)"),
     source_type: LegalSourceType = Form(...),
     title_ar: str = Form(...),
@@ -84,7 +106,12 @@ async def ingest_upload(
         ),
         text=text,
     )
-    return await service.ingest_text(request)
+    response = await service.ingest_text(request)
+    logger.info(
+        "corpus file uploaded",
+        extra={"actor": user.get("username"), "document_id": str(response.document_id)},
+    )
+    return response
 
 
 @router.get("/stats", response_model=CorpusStatsResponse, summary="إحصاءات المدونة القانونية")

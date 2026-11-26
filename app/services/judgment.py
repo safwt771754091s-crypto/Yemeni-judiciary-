@@ -19,6 +19,7 @@ from app.core.errors import GroundingError
 from app.core.logging import get_logger
 from app.core.money import DEFAULT_CURRENCY, format_money
 from app.core.text_utils import format_law_title
+from app.llm import embeddings as embeddings_module
 from app.llm.chains import build_judgment_chain, build_reasoning_blocks
 from app.llm.prompts import build_commercial_block
 from app.llm.validator import GroundingReport, strip_unverified_reasoning, validate_citations
@@ -61,7 +62,14 @@ class JudgmentService:
         report = validate_citations(
             (draft.reasoning.cited_articles and [c.model_dump() for c in draft.reasoning.cited_articles]) or [],
             articles,
-            min_similarity=0.0,
+            # The threshold was hard-coded to 0.0, so any retrieved article —
+            # however weakly related — counted as a valid citation and the
+            # grounding score read 1.0 whenever anything was retrieved.
+            # ``min_citation_score`` was configured but never used; it now gates
+            # relevance, scaled to the embedder in use (the offline hashing
+            # embedder compresses similarity into a much lower band than a
+            # semantic model, so an unscaled floor would reject every article).
+            min_similarity=self._citation_floor(),
         )
 
         # Remove invented citations from the body of the draft.
@@ -96,6 +104,13 @@ class JudgmentService:
         return envelope, meta
 
     # -- helpers -----------------------------------------------------------
+    @staticmethod
+    def _citation_floor() -> float:
+        """The relevance floor for a citation, on the active embedder's scale."""
+        provider = embeddings_module.embedding_provider
+        scale = getattr(provider, "citation_threshold_scale", 1.0)
+        return round(settings.min_citation_score * scale, 4)
+
     def _coerce_draft(self, payload: dict[str, Any], case: dict[str, Any]) -> JudgmentDraft:
         """Validate the LLM output, filling mandatory fields from the case file."""
         payload = dict(payload or {})
@@ -183,10 +198,20 @@ class JudgmentService:
 
     @staticmethod
     def _grounding_score(report: GroundingReport, articles: list[dict[str, Any]]) -> float:
+        """How well the draft is grounded in retrieved statutes.
+
+        Two things are measured, and they are different: *support* — the share
+        of the draft's citations that resolve to a retrieved article and pass the
+        relevance floor (``report.grounding_score``) — and *coverage*, how much
+        of the retrieved statute set the draft actually engages with. Only the
+        first is a claim about relevance, so it carries most of the weight. The
+        previous formula also returned 1.0 whenever anything was retrieved,
+        because a citation was never checked for relevance at all.
+        """
         if not articles:
             return 0.0
         coverage = min(1.0, len(report.verified) / max(1, min(4, len(articles))))
-        return round(0.6 * report.grounding_score + 0.4 * coverage, 3)
+        return round(0.7 * report.grounding_score + 0.3 * coverage, 3)
 
     @staticmethod
     def _confidence(
@@ -214,6 +239,64 @@ def _money(amount: Any, currency: str | None) -> str:
         return format_money(float(amount), currency or DEFAULT_CURRENCY)
     except (TypeError, ValueError):
         return str(amount)
+
+
+def _citation_field(citation: Any, name: str) -> Any:
+    """Read one field from a citation that may be a model or a plain dict.
+
+    ``envelope.citations`` holds ``CitedArticle`` models while the validator
+    produces dicts, and the renderer receives both. Reading through one helper
+    keeps a model from being treated as a mapping, which raised ``AttributeError``
+    at render time — after the draft had already been persisted.
+    """
+    if isinstance(citation, dict):
+        return citation.get(name)
+    return getattr(citation, name, None)
+
+
+def _statute_reference(citation: Any) -> str | None:
+    """Render a verified citation as «المادة (146) من القانون المدني رقم (14)».
+
+    The operative part (المنطوق) is the binding part of a judgment: it must
+    identify the provision it rests on unambiguously. Yemeni codes reuse article
+    numbers — «المادة 355» exists in both the Civil Procedure Code and the
+    Commercial Code — so an article number alone does not name a provision.
+    Returns ``None`` when the citation carries no usable statute identity, which
+    keeps an anonymous «المادة (N)» out of the binding part rather than printing
+    a reference nobody can resolve.
+    """
+    if not citation:
+        return None
+    label = str(_citation_field(citation, "article_label") or "").strip()
+    if not label:
+        return None
+    law_title = str(_citation_field(citation, "law_title") or "").strip()
+    if not law_title:
+        return None
+    # Yemeni statute titles are self-describing and carry the number and year
+    # («... رقم (14) لسنة 2002م»), which is why format_law_title only appends a
+    # number when the title lacks it.
+    law = format_law_title(law_title, _citation_field(citation, "law_number"))
+    return f"{label} من {law}"
+
+
+def _legal_basis_lines(labels: list[str], citations: list[Any]) -> list[str]:
+    """Resolve the labels in a verdict item to full statute references.
+
+    ``strip_unverified_reasoning`` has already reduced ``legal_basis`` to labels
+    that survived validation, so every entry here is grounded. A label with no
+    matching verified citation is dropped: a ruling must not cite a provision the
+    draft cannot produce.
+    """
+    by_label = {
+        str(_citation_field(c, "article_label") or ""): c for c in citations
+    }
+    rendered: list[str] = []
+    for label in labels:
+        reference = _statute_reference(by_label.get(str(label)))
+        if reference and reference not in rendered:
+            rendered.append(reference)
+    return rendered
 
 
 def render_markdown(envelope: JudgmentDraftEnvelope, case: dict[str, Any] | None = None) -> str:
@@ -367,8 +450,12 @@ def render_markdown(envelope: JudgmentDraftEnvelope, case: dict[str, Any] | None
         amount = f" — {_money(item.amount, item.currency)}" if item.amount else ""
         lines.append(f"**{'أولاً' if index == 1 else 'ثانياً' if index == 2 else 'ثالثاً' if index == 3 else f'{index})'}** "
                      f"{item.decision} {item.subject}: {item.detail}{amount}")
-        if item.legal_basis:
-            lines.append(f"  *(السند: {', '.join(item.legal_basis)})*")
+        basis = _legal_basis_lines(item.legal_basis, envelope.citations)
+        if basis:
+            lines.append("  *السند القانوني:* " + "؛ ".join(basis))
+        elif item.legal_basis:
+            # The item cited provisions the draft cannot resolve to a statute.
+            lines.append("  *السند القانوني:* لم يتعيّن — الاستشهادات غير مُسنَدة إلى نص مُتحقَّق منه.")
         lines.append("")
     if v.costs:
         lines.append(f"**المصاريف:** {v.costs}")

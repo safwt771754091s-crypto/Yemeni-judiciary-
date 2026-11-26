@@ -13,6 +13,7 @@ from typing import Any
 import asyncpg
 from pydantic import BaseModel
 
+from app.core.case_access import CaseScope, unrestricted_scope
 from app.core.config import settings
 from app.core.errors import ValidationError
 from app.core.logging import get_logger
@@ -59,10 +60,23 @@ class CaseRepository:
         return settings.database_enabled
 
     # -- cases -------------------------------------------------------------
-    async def create_case(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def create_case(
+        self,
+        payload: dict[str, Any],
+        *,
+        scope: CaseScope | None = None,
+    ) -> dict[str, Any]:
+        """Persist a case file, recording its owner.
+
+        ``scope`` identifies the submitting user so the row records who owns it.
+        A system caller (the pipeline) passes no scope and the row is written
+        without an owner, which :class:`CaseScope` treats as visible to
+        administrators only.
+        """
+        owner_id = scope.user_id if scope is not None else None
         if self.persistent:
             try:
-                return await self._create_case_pg(payload)
+                return await self._create_case_pg(payload, owner_id=owner_id)
             except asyncpg.UniqueViolationError as exc:
                 raise ValidationError(
                     f"رقم القضية «{payload.get('case_number')}» مسجَّل مسبقاً",
@@ -75,13 +89,16 @@ class CaseRepository:
             "id": case_id,
             "jurisdiction": payload.get("jurisdiction", settings.jurisdiction),
             "status": payload.get("status", "submitted"),
+            "created_by": owner_id,
             "created_at": _now(),
             "updated_at": _now(),
         }
         self._cases[case_id] = record
         return record
 
-    async def _create_case_pg(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def _create_case_pg(
+        self, payload: dict[str, Any], *, owner_id: str | None = None
+    ) -> dict[str, Any]:
         payload = {k: _jsonable(v) for k, v in payload.items()}
         row = await database.fetchrow(
             """
@@ -89,9 +106,9 @@ class CaseRepository:
                 case_number, case_type, court_name, circuit, judge_name, jurisdiction,
                 status, plaintiff_name, plaintiff_details, defendant_name, defendant_details,
                 plaintiff_claims, defendant_responses, subject_matter, claim_value, currency,
-                facts_summary, extra
+                facts_summary, extra, created_by
             ) values ($1,$2,$3,$4,$5,$6,$7::case_status,$8,$9::jsonb,$10,$11::jsonb,
-                      $12::jsonb,$13::jsonb,$14,$15,$16,$17,$18::jsonb)
+                      $12::jsonb,$13::jsonb,$14,$15,$16,$17,$18::jsonb,$19)
             returning *
             """,
             payload.get("case_number"),
@@ -112,30 +129,72 @@ class CaseRepository:
             payload.get("currency", "YER"),
             payload.get("facts_summary"),
             payload.get("extra") or {},
+            uuid.UUID(owner_id) if owner_id else None,
         )
         return dict(row)
 
-    async def get_case(self, case_id: str) -> dict[str, Any] | None:
+    async def get_case(
+        self, case_id: str, *, scope: CaseScope | None = None
+    ) -> dict[str, Any] | None:
+        """Fetch one case, or ``None`` when it does not exist *or* is out of scope.
+
+        The two conditions deliberately return the same value: a caller that
+        cannot see a case must not learn from a distinct error that it exists.
+        """
         if self.persistent:
             row = await database.fetchrow("select * from cases where id = $1", uuid.UUID(case_id))
-            return dict(row) if row else None
-        return self._cases.get(case_id)
+            case = dict(row) if row else None
+        else:
+            case = self._cases.get(case_id)
+        if case is None:
+            return None
+        if scope is not None and not scope.allows(case):
+            return None
+        return case
 
-    async def list_cases(self, *, limit: int = 20, offset: int = 0) -> list[dict[str, Any]]:
+    async def list_cases(
+        self,
+        *,
+        limit: int = 20,
+        offset: int = 0,
+        scope: CaseScope | None = None,
+    ) -> list[dict[str, Any]]:
+        """Cases the scope may read, newest first."""
+        if scope is None:
+            scope = unrestricted_scope()
         if self.persistent:
             rows = await database.fetch(
-                "select * from cases order by created_at desc limit $1 offset $2", limit, offset
+                "select * from cases order by created_at desc limit $1 offset $2",
+                limit,
+                offset,
             )
-            return [dict(r) for r in rows]
+            records = [dict(r) for r in rows]
+            if scope.sees_every_case:
+                return records
+            # The scope is a Python predicate because it spans jsonb (assignees)
+            # and a role-derived case-type limit that SQL cannot express without
+            # duplicating the rules. Filtering a page rather than the whole table
+            # would return short pages, so a restricted caller pages in Python.
+            rows = await database.fetch("select * from cases order by created_at desc")
+            return [r for r in (dict(x) for x in rows) if scope.allows(r)][offset : offset + limit]
         records = sorted(self._cases.values(), key=lambda c: c["created_at"], reverse=True)
-        return records[offset : offset + limit]
+        visible = [c for c in records if scope.allows(c)]
+        return visible[offset : offset + limit]
 
-    async def count_cases(self) -> int:
-        if self.persistent:
-            return int(await database.fetchval("select count(*) from cases") or 0)
-        return len(self._cases)
+    async def count_cases(self, *, scope: CaseScope | None = None) -> int:
+        if scope is None:
+            scope = unrestricted_scope()
+        if scope.sees_every_case:
+            if self.persistent:
+                return int(await database.fetchval("select count(*) from cases") or 0)
+            return len(self._cases)
+        return len(await self.list_cases(limit=10_000, scope=scope))
 
-    async def update_case_status(self, case_id: str, status: str) -> dict[str, Any] | None:
+    async def update_case_status(
+        self, case_id: str, status: str, *, scope: CaseScope | None = None
+    ) -> dict[str, Any] | None:
+        if scope is not None and await self.get_case(case_id, scope=scope) is None:
+            return None
         if self.persistent:
             row = await database.fetchrow(
                 "update cases set status = $2::case_status where id = $1 returning *",
@@ -297,19 +356,39 @@ class CaseRepository:
         self._judgments.setdefault(case_id, []).append(record)
         return record
 
-    async def get_judgment(self, judgment_id: str) -> dict[str, Any] | None:
+    async def get_judgment(
+        self, judgment_id: str, *, scope: CaseScope | None = None
+    ) -> dict[str, Any] | None:
+        """One judgment, or ``None`` when it does not exist or its case is out of scope."""
         if self.persistent:
             row = await database.fetchrow(
                 "select * from judgments where id = $1", uuid.UUID(judgment_id)
             )
-            return dict(row) if row else None
-        for records in self._judgments.values():
-            for record in records:
-                if record["id"] == judgment_id:
-                    return record
-        return None
+            record = dict(row) if row else None
+        else:
+            record = None
+            for records in self._judgments.values():
+                for candidate in records:
+                    if candidate["id"] == judgment_id:
+                        record = candidate
+                        break
+                if record is not None:
+                    break
+        if record is None:
+            return None
+        if scope is not None:
+            case = await self.get_case(str(record["case_id"]), scope=scope)
+            if case is None:
+                return None
+        return record
 
-    async def list_judgments(self, case_id: str) -> list[dict[str, Any]]:
+    async def list_judgments(
+        self, case_id: str, *, scope: CaseScope | None = None
+    ) -> list[dict[str, Any]]:
+        # The case itself is the access boundary: if it is out of scope there is
+        # nothing to list, and returning an empty list keeps the caller honest.
+        if scope is not None and await self.get_case(case_id, scope=scope) is None:
+            return []
         if self.persistent:
             rows = await database.fetch(
                 "select * from judgments where case_id = $1 order by version desc",
@@ -317,6 +396,29 @@ class CaseRepository:
             )
             return [dict(r) for r in rows]
         return sorted(self._judgments.get(case_id, []), key=lambda r: r["version"], reverse=True)
+
+    async def set_judgment_status(
+        self, judgment_id: str, status: str, *, scope: CaseScope | None = None
+    ) -> dict[str, Any] | None:
+        """Move a draft through its lifecycle (ai_generated -> approved -> final).
+
+        This is what makes ``approved``/``final`` mean something: without the
+        write, an approval was recorded in the audit trail while the stored
+        judgment stayed ``ai_generated``, so nothing downstream could tell an
+        unreviewed draft from a reviewed one.
+        """
+        record = await self.get_judgment(judgment_id, scope=scope)
+        if record is None:
+            return None
+        if self.persistent:
+            row = await database.fetchrow(
+                "update judgments set status = $2::judgment_status where id = $1 returning *",
+                uuid.UUID(judgment_id),
+                status,
+            )
+            return dict(row) if row else None
+        record["status"] = status
+        return dict(record)
 
     # -- audit -------------------------------------------------------------
     async def audit(self, entity: str, action: str, entity_id: str | None = None,

@@ -69,11 +69,36 @@ class N8NClient:
         This is a bearer token, not a signature: n8n echoes the configured
         secret. Comparing it with ``verify_signature`` (which hashes the value
         before comparing) can never match, so it is compared directly, in
-        constant time. When no secret is configured, inbound auth is open.
+        constant time.
+
+        Fails closed. It used to return ``True`` when no secret was configured,
+        which made every caller of this method accept any request — including an
+        unauthenticated one — until the secret happened to be set. A missing
+        secret now means the n8n channel is not configured, so a request that
+        presents one cannot be verified and is refused. The caller still has to
+        authenticate by other means; this is an additional gate, never the only
+        one.
+        """
+        if not self.secret:
+            return False
+        return hmac.compare_digest(self.secret, token or "")
+
+    def inbound_allowed(self, token: str | None) -> bool:
+        """Whether an inbound request passes the n8n channel gate.
+
+        The gate applies only when the channel is configured: with no secret set
+        there is no n8n integration to authenticate, so the request is judged by
+        the route's own authentication alone. When a secret *is* configured, a
+        missing or wrong token is refused.
+
+        Keeping this decision here — rather than in ``verify_token`` — is what
+        stops the old behaviour from coming back: ``verify_token`` never reports
+        success for an absent secret, so a future caller cannot accidentally rely
+        on it as the only guard.
         """
         if not self.secret:
             return True
-        return hmac.compare_digest(self.secret, token or "")
+        return self.verify_token(token)
 
     async def emit(self, event: str, payload: dict[str, Any]) -> bool:
         if not self.enabled:

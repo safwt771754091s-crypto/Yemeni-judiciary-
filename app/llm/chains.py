@@ -12,6 +12,7 @@ paths produce identical message content.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -42,7 +43,13 @@ from app.llm.prompts import (
     build_retrieved_statutes_block,
 )
 from app.llm.provider import ChatMessage, Completion, LLMProvider, llm_provider
-from app.llm.retry import error_text, is_retryable, retry_delay
+from app.llm.retry import (
+    attempt_timeout,
+    budget_exhausted_error,
+    error_text,
+    is_retryable,
+    retry_delay,
+)
 from app.schemas.judgment import JudgmentDraft
 
 logger = get_logger(__name__)
@@ -200,7 +207,14 @@ class LegalChain:
         would otherwise discard the whole run.
         """
         last: Exception | None = None
+        # One deadline for the whole call, so four 120s attempts cannot add up to
+        # the 8 minutes per call (and 33 minutes per case) that got a run killed.
+        budget = settings.llm_call_budget_seconds
+        deadline = time.monotonic() + budget
         for attempt in range(settings.llm_max_retries + 1):
+            timeout = attempt_timeout(deadline, settings.llm_timeout_seconds)
+            if timeout <= 0:
+                raise budget_exhausted_error(last, budget) from last
             try:
                 return await self.provider.complete(
                     system=self.system_prompt,
@@ -208,6 +222,7 @@ class LegalChain:
                     json_mode=True,
                     max_tokens=self.max_tokens,
                     temperature=self.temperature,
+                    timeout=timeout,
                 )
             except LLMError as exc:
                 last = exc

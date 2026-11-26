@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.legal_lexicon import CASE_TYPES, CaseType, resolve_case_type
 from app.schemas.commercial import CommercialExtraction, CommercialIntake
 from app.schemas.common import (
     Admissibility,
@@ -105,7 +106,13 @@ class CaseSubmissionRequest(BaseModel):
     """POST /api/v1/cases/submit payload."""
 
     case_number: str | None = Field(default=None, max_length=120)
-    case_type: str = Field(default="مدني", description="مدني|تجاري|جنائي|أسري|عمالي|إداري")
+    case_type: CaseType = Field(
+        default=CaseType.مدني,
+        description=(
+            "نوع الدعوى (محصور): مدني|تجاري|جنائي|أسري|عمالي|إداري|عقاري|تنفيذ. "
+            "القيم المرادفة الشائعة (جزائي، حقوقي، أحوال شخصية...) تُقبل وتُحوَّل."
+        ),
+    )
     court_name: str = "المحكمة الابتدائية"
     circuit: str | None = None
     judge_name: str | None = None
@@ -133,6 +140,22 @@ class CaseSubmissionRequest(BaseModel):
     language: str = "ar"
     max_retrieved_articles: int = Field(default=12, ge=1, le=40)
     extra: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("case_type", mode="before")
+    @classmethod
+    def _normalise_case_type(cls, v: object) -> object:
+        """Accept the canonical keys and the aliases Yemeni filings actually use.
+
+        Anything else is rejected here rather than resolved to ``None`` later,
+        because ``None`` used to mean "search every statute".
+        """
+        if isinstance(v, CaseType) or v is None:
+            return v
+        key = resolve_case_type(str(v))
+        if key is None:
+            allowed = "، ".join(profile.key for profile in CASE_TYPES)
+            raise ValueError(f"نوع الدعوى «{v}» غير معروف؛ القيم المقبولة: {allowed}")
+        return key
 
     @field_validator("plaintiff")
     @classmethod

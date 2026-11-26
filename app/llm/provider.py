@@ -74,6 +74,7 @@ class LLMProvider(Protocol):
         json_mode: bool = True,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        timeout: float | None = None,
     ) -> Completion: ...
 
 
@@ -125,6 +126,7 @@ class MockLLMProvider:
         json_mode: bool = True,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        timeout: float | None = None,
     ) -> Completion:
         prompt = "\n\n".join(m.content for m in messages)
         articles = _parse_retrieved_articles(prompt)
@@ -639,6 +641,7 @@ class OpenAIProvider:
         json_mode: bool = True,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        timeout: float | None = None,
     ) -> Completion:
         payload: dict[str, Any] = {
             "model": self.model,
@@ -649,6 +652,11 @@ class OpenAIProvider:
         }
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
+        if timeout is not None:
+            # Bounds this attempt only. The client's own timeout is the ceiling
+            # for a call with no budget; the chain passes what is left of the
+            # call's wall-clock budget so retries cannot stack up.
+            payload["timeout"] = timeout
         try:
             response = await self._client.chat.completions.create(**payload)
         except Exception as exc:
@@ -690,6 +698,7 @@ class AnthropicProvider:
         json_mode: bool = True,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        timeout: float | None = None,
     ) -> Completion:
         system_prompt = system
         if json_mode:
@@ -703,6 +712,8 @@ class AnthropicProvider:
         }
         if not self._accepts_temperature:
             payload.pop("temperature")
+        if timeout is not None:
+            payload["timeout"] = timeout
         try:
             response = await self._client.messages.create(**payload)
         except Exception as exc:
@@ -765,6 +776,7 @@ class FallbackLLMProvider:
         json_mode: bool = True,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        timeout: float | None = None,
     ) -> Completion:
         try:
             return await self._primary.complete(
@@ -773,6 +785,7 @@ class FallbackLLMProvider:
                 json_mode=json_mode,
                 max_tokens=max_tokens,
                 temperature=temperature,
+                timeout=timeout,
             )
         except LLMError as exc:
             if not is_offline_failure(exc):
@@ -787,6 +800,7 @@ class FallbackLLMProvider:
             json_mode=json_mode,
             max_tokens=max_tokens,
             temperature=temperature,
+            timeout=timeout,
         )
         completion.provider = self.name
         return completion

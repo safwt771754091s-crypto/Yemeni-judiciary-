@@ -110,7 +110,11 @@ def validate_citations(
             continue
 
         similarity = float(source.get("similarity") or 0.0)
-        if min_similarity and similarity < min_similarity:
+        # A provision the parties pleaded by number is relevant on the pleadings,
+        # so the wording-similarity gate does not apply to it: an exact-number
+        # lookup scores near zero against the case text even when the provision
+        # is the one the claim rests on.
+        if min_similarity and similarity < min_similarity and not source.get("pleaded"):
             report.unverified.append(f"{label} (ملاءمة منخفضة {similarity:.2f})")
             continue
 
@@ -129,9 +133,11 @@ def validate_citations(
                 "article_label": source.get("article_label") or label,
                 "law_title": source.get("law_title") or citation.get("law_title") or "",
                 "law_number": source.get("law_number"),
+                "promulgation_year": source.get("promulgation_year"),
                 "source_type": source.get("source_type"),
                 "article_id": source.get("article_id"),
                 "similarity": similarity or None,
+                "pleaded": bool(source.get("pleaded")),
             }
         )
 

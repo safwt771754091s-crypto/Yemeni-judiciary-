@@ -8,8 +8,10 @@ the whole run halfway through unless the caller backs off and retries.
 from __future__ import annotations
 
 import re
+import time
 
 from app.core.config import settings
+from app.core.errors import LLMError
 
 #: Provider errors that a retry can plausibly fix (rate limits, timeouts, 5xx).
 RETRYABLE_RE = re.compile(
@@ -61,4 +63,32 @@ def retry_delay(exc: Exception, attempt: int) -> float:
     return min(
         settings.llm_retry_base_delay_seconds * (2**attempt),
         settings.llm_retry_max_delay_seconds,
+    )
+
+
+def attempt_timeout(deadline: float, default: float) -> float:
+    """Per-attempt timeout, clamped to what is left of the call's wall-clock budget.
+
+    ``llm_timeout_seconds`` bounds a *single* attempt. Three retries of a call
+    that accepts the connection and then never answers therefore cost four full
+    timeouts — about 8 minutes, multiplied by the four calls one case needs. The
+    request is killed long before that, which is how a run dies without a
+    diagnosable error. ``deadline`` is a ``time.monotonic()`` value; the attempt
+    gets at most what remains, so the whole call — retries and backoff included —
+    fits inside ``llm_call_budget_seconds`` and fails with a real error.
+    """
+    remaining = deadline - time.monotonic()
+    # A sliver is not worth attempting: the provider would be cut off before it
+    # could answer, and the error would blame the provider rather than the budget.
+    if remaining < 1.0:
+        return 0.0
+    return min(default, remaining)
+
+
+def budget_exhausted_error(last: Exception | None, budget: float) -> LLMError:
+    """The error raised when a call runs out of budget rather than out of retries."""
+    cause = f" ({last})" if last else ""
+    return LLMError(
+        "تجاوز استدعاء النموذج المهلة الإجمالية المسموح بها",
+        details=f"budget of {budget:g}s exhausted after retries{cause}",
     )

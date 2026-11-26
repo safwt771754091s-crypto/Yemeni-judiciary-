@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-3-large"
     embedding_dim: int = 1536
     embedding_batch_size: int = 64
+    #: Timeout for one embedding request. Embedding a batch is bounded like a
+    #: chat completion so a stalled provider cannot outlive the run budget.
+    llm_embeddings_timeout_seconds: float = 60.0
 
     # --- llm ---
     llm_provider: Literal["mock", "openai", "anthropic", "openai_compatible"] = "mock"
@@ -85,6 +88,14 @@ class Settings(BaseSettings):
     llm_max_retries: int = 3
     llm_retry_base_delay_seconds: float = 2.0
     llm_retry_max_delay_seconds: float = 60.0
+    #: Total wall-clock budget for one logical LLM call, retries and backoff
+    #: included. Without it the budget is (llm_max_retries + 1) x
+    #: llm_timeout_seconds + backoff — about 8 minutes per call, and 33 minutes
+    #: for the four calls one case needs — so a provider that accepts the
+    #: connection and then never answers hangs the request far past any
+    #: caller's deadline and the run is killed instead of failing. Each attempt
+    #: is bounded by whatever remains of this budget.
+    llm_call_budget_seconds: float = 150.0
     #: When the hosted model cannot be reached at all (no internet, DNS failure,
     #: timeout), answer with the deterministic offline reasoner instead of
     #: failing the request. Set LLM_OFFLINE_FALLBACK=false to surface the error.
