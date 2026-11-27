@@ -31,16 +31,45 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # was killed". With a bound the step fails fast and the run reports a real error.
 CMD_TIMEOUT="${CMD_TIMEOUT:-120}"
 LONG_TIMEOUT="${LONG_TIMEOUT:-600}"
-run() { timeout "$CMD_TIMEOUT" "$@"; }
-run_long() { timeout "$LONG_TIMEOUT" "$@"; }
+# --kill-after is not a nicety. `timeout` alone sends SIGTERM, and SIGTERM does
+# not reach a process that is stopped (state T): it stays queued until the
+# process is continued, which never happens. A stopped apt-get therefore holds
+# the dpkg lock for ever, every later apt-get waits on that lock, and the run is
+# killed at the automation deadline with "command timed out or was killed".
+# SIGKILL cannot be deferred, so it always reclaims the lock.
+run() { timeout -k 10 "$CMD_TIMEOUT" "$@"; }
+run_long() { timeout -k 20 "$LONG_TIMEOUT" "$@"; }
+
+# A previous run killed mid-install leaves apt-get stopped with the dpkg lock
+# held. Reclaim it, or this run blocks on the same lock before doing any work.
+release_package_lock() {
+    local holder
+    # Anchor on the process name, not the whole command line: `pgrep -f dpkg`
+    # also matches this script (its path contains "deploy_native.sh" only, but a
+    # caller's command line may not), and killing the wrong process here would
+    # take down the run. pgrep -x matches the executable name exactly.
+    holder=$(pgrep -x 'apt-get|dpkg|dpkg-preconfigu' 2>/dev/null | head -n 5)
+    [ -n "$holder" ] || return 0
+    log "تحرير قفل الحزم من عملية معلّقة: $(echo "$holder" | tr '\n' ' ')"
+    # shellcheck disable=SC2086
+    sudo -n kill -KILL $holder 2>/dev/null || kill -KILL $holder 2>/dev/null
+    sleep 1
+    sudo -n rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock \
+        /var/cache/apt/archives/lock 2>/dev/null
+    sudo -n dpkg --configure -a >/dev/null 2>&1
+}
 
 [ -x "$PY" ] || die "لا يوجد بيئة افتراضية في $PY — أنشئها أولاً: python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt"
 
 # 1. PostgreSQL + pgvector ---------------------------------------------------
 if ! have psql; then
     log "تثبيت PostgreSQL و pgvector"
-    run_long sudo -n apt-get update -qq
-    run_long sudo -n apt-get install -y postgresql "postgresql-${PG_VERSION}-pgvector" \
+    release_package_lock
+    # Without noninteractive, debconf opens a dialog and waits on stdin that no
+    # automation ever supplies: apt-get then blocks until the run is killed.
+    run_long sudo -n env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+    run_long sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql \
+        "postgresql-${PG_VERSION}-pgvector" \
         >/tmp/pg_install.log 2>&1 || die "فشل التثبيت أو تجاوز المهلة (${LONG_TIMEOUT}ث) — راجع /tmp/pg_install.log"
 fi
 log "PostgreSQL مثبَّت"
@@ -71,8 +100,10 @@ run sudo -n -u postgres psql -d "${DB_NAME}" \
 log "الدور وقاعدة البيانات وامتداد pgvector جاهزة"
 
 # 4. .env --------------------------------------------------------------------
+OWNER_PASSWORD_WAS_GENERATED=0
 if [ ! -f .env ]; then
     log "إنشاء .env"
+    OWNER_PASSWORD_WAS_GENERATED=1
     cat > .env <<EOF
 APP_NAME="Legal AI Platform - Yemen"
 APP_ENV=production
@@ -97,11 +128,13 @@ JURISDICTION="الجمهورية اليمنية"
 DEFAULT_COURT_NAME="المحكمة الابتدائية"
 DEFAULT_CASE_TYPE=مدني
 
-# Change JWT_SECRET and OWNER_PASSWORD before exposing this publicly.
+# Secrets are generated, never published. A committed default is equivalent to
+# no authentication, and `validate_production_settings` refuses to start with one
+# — so a fixed default here would make every deploy fail its readiness probe.
 JWT_SECRET=$(head -c 48 /dev/urandom | base64 | tr -d '\n=+/')
 ACCESS_TOKEN_EXPIRE_MINUTES=720
 OWNER_USERNAME=owner
-OWNER_PASSWORD=Owner@Yemen2026
+OWNER_PASSWORD=${OWNER_PASSWORD:-$(head -c 24 /dev/urandom | base64 | tr -d '\n=+/')}
 OWNER_FULL_NAME="مالك المنصة"
 
 UPLOAD_DIR=./var/uploads
@@ -145,6 +178,26 @@ for _ in $(seq 1 30); do
 done
 if curl -sf -m 5 "http://localhost:$PORT/api/v1/health/ready" >/dev/null 2>&1; then
     log "المنصة جاهزة ✔ — http://localhost:$PORT  (لوحة الإدارة: /ui/admin.html)"
+    # Report the owner credential only after proving it works. A redeploy over an
+    # existing database keeps the owner row that was seeded the first time, so a
+    # freshly generated password would not log in; printing it regardless would
+    # send the operator after a credential the platform has already rejected.
+    LOGIN=$(curl -s -m 10 -X POST "http://localhost:$PORT/api/v1/auth/login" \
+        -H 'Content-Type: application/json' \
+        -d "{\"username\":\"$OWNER_USERNAME\",\"password\":\"$OWNER_PASSWORD\"}" 2>/dev/null)
+    case "$LOGIN" in
+        *access_token*)
+            log "بيانات دخول المالك (محفوظة في .env — غيّرها بعد أول دخول):"
+            printf '    اسم المستخدم: %s\n    كلمة المرور : %s\n' \
+                "$OWNER_USERNAME" "$OWNER_PASSWORD"
+            ;;
+        *)
+            if [ "$OWNER_PASSWORD_WAS_GENERATED" = "1" ]; then
+                log "تنبيه: تعذّر الدخول بكلمة المرور المولّدة — القاعدة تحتوي مالكاً سابقاً."
+                log "أعد تعيينها بـ: $PY scripts/reset_owner_password.py"
+            fi
+            ;;
+    esac
 else
     die "الخادم لم يستجب — راجع /tmp/uvicorn.log"
 fi

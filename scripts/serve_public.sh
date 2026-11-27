@@ -21,8 +21,8 @@ die() { printf '\033[31mخطأ:\033[0m %s\n' "$1" >&2; exit 1; }
 # instead of blocking until the automation deadline kills the whole run.
 CMD_TIMEOUT="${CMD_TIMEOUT:-120}"
 LONG_TIMEOUT="${LONG_TIMEOUT:-600}"
-run() { timeout "$CMD_TIMEOUT" "$@"; }
-run_long() { timeout "$LONG_TIMEOUT" "$@"; }
+run() { timeout -k 10 "$CMD_TIMEOUT" "$@"; }
+run_long() { timeout -k 20 "$LONG_TIMEOUT" "$@"; }
 
 # 1. Docker engine -----------------------------------------------------------
 if ! run sudo -n docker info >/dev/null 2>&1; then

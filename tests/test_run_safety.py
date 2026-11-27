@@ -232,3 +232,76 @@ def test_deploy_scripts_declare_a_timeout_bound() -> None:
         source = path.read_text(encoding="utf-8")
         assert "CMD_TIMEOUT=" in source, f"{path}: no short-command timeout declared"
         assert "LONG_TIMEOUT=" in source, f"{path}: no long-command timeout declared"
+
+
+def test_deploy_timeout_can_kill_a_stopped_process() -> None:
+    """A bare ``timeout`` cannot end a stopped process, so it needs ``-k``.
+
+    ``timeout`` sends SIGTERM. A process in state T (stopped) does not act on it:
+    the signal stays queued until the process is continued, which never happens.
+    An ``apt-get`` stopped mid-install therefore keeps the dpkg lock for ever and
+    every later ``apt-get`` waits on it until the automation deadline kills the
+    run. ``--kill-after`` follows the TERM with SIGKILL, which cannot be deferred.
+    """
+    for path in _shell_scripts():
+        source = path.read_text(encoding="utf-8")
+        for line in source.splitlines():
+            stripped = line.strip()
+            if not stripped.startswith(("run()", "run_long()")):
+                continue
+            assert "timeout -k" in stripped or "--kill-after" in stripped, (
+                f"{path}: '{stripped}' cannot kill a stopped process; "
+                "add --kill-after so SIGKILL follows the timeout"
+            )
+
+
+def test_deploy_installs_packages_noninteractively() -> None:
+    """An interactive debconf prompt blocks forever with no stdin.
+
+    ``apt-get install`` without ``DEBIAN_FRONTEND=noninteractive`` may open a
+    debconf dialog on stdin. An automation has no terminal, so the prompt is
+    never answered and the command hangs until the run is killed — the same
+    symptom as the dpkg-lock stall, from a different cause.
+    """
+    source = (ROOT / "scripts" / "deploy_native.sh").read_text(encoding="utf-8")
+    for line in source.splitlines():
+        stripped = line.strip()
+        if "apt-get install" not in stripped and "apt-get update" not in stripped:
+            continue
+        assert "DEBIAN_FRONTEND=noninteractive" in stripped, (
+            f"'{stripped}' can open an interactive prompt and hang the run"
+        )
+
+
+def test_suite_does_not_read_credentials_from_a_dotenv() -> None:
+    """A deployed .env must not change what the tests see.
+
+    ``make deploy`` writes a generated OWNER_PASSWORD and JWT_SECRET into .env.
+    The suite asserts against fixed credentials, so without pinning them a run
+    that deploys and then tests fails every login assertion with 401 — which
+    reads as a broken auth layer rather than an environment leak.
+    """
+    source = (ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")
+    for name in ("OWNER_PASSWORD", "OWNER_USERNAME", "JWT_SECRET"):
+        assert f'os.environ["{name}"]' in source, (
+            f"conftest must pin {name}; a deployed .env would otherwise leak in"
+        )
+
+
+def test_deploy_never_reports_a_credential_it_did_not_verify() -> None:
+    """A deploy must not print an owner password that the platform rejects.
+
+    The owner row is seeded once. A redeploy that regenerates ``.env`` therefore
+    holds a password the database does not know, and printing it sends the
+    operator after a credential that cannot log in. The script has to try the
+    login first and, on failure, point at the reset tool instead.
+    """
+    source = (ROOT / "scripts" / "deploy_native.sh").read_text(encoding="utf-8")
+    assert "auth/login" in source, (
+        "deploy_native.sh must verify the owner credential before reporting it"
+    )
+    assert "reset_owner_password.py" in source, (
+        "deploy_native.sh must tell the operator how to recover a stale owner password"
+    )
+    reset_tool = ROOT / "scripts" / "reset_owner_password.py"
+    assert reset_tool.is_file(), f"missing {reset_tool}"
