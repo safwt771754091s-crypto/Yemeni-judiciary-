@@ -73,9 +73,9 @@ output and was killed. Every command you run must be able to finish on its own:
 - A readiness wait must be bounded by **wall clock**, not by iteration count.
   `for _ in $(seq 1 30); do timeout 120 cmd; done` allows a full hour, because
   the per-command bound is multiplied by the number of rounds. Both scripts use
-  `wait_until` against `READY_TIMEOUT` (default 180s, enough for a Postgres crash-recovery replay), which checks the deadline
-  before each attempt. `tests/test_run_safety.py` fails on a retry loop that
-  wraps a bounded command.
+  `wait_until` against `READY_TIMEOUT` (default 180s, enough for a Postgres
+  crash-recovery replay), which checks the deadline before each attempt.
+  `tests/test_run_safety.py` fails on a retry loop that wraps a bounded command.
 
 ## Dependabot auto-merge
 
