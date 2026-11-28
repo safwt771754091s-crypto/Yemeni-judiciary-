@@ -40,6 +40,20 @@ LONG_TIMEOUT="${LONG_TIMEOUT:-600}"
 run() { timeout -k 10 "$CMD_TIMEOUT" "$@"; }
 run_long() { timeout -k 20 "$LONG_TIMEOUT" "$@"; }
 
+# Readiness waits are bounded by WALL CLOCK, not by iteration count. A loop that
+# runs a bounded command each round multiplies that bound by the number of rounds,
+# which can outlive the automation deadline and reproduce the "timed out or was
+# killed" failure. wait_until() checks the deadline before every attempt.
+READY_TIMEOUT="${READY_TIMEOUT:-180}"
+wait_until() {
+    local deadline=$(( $(date +%s) + READY_TIMEOUT ))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        "$@" >/dev/null 2>&1 && return 0
+        sleep 2
+    done
+    return 1
+}
+
 # A previous run killed mid-install leaves apt-get stopped with the dpkg lock
 # held. Reclaim it, or this run blocks on the same lock before doing any work.
 release_package_lock() {
@@ -172,11 +186,8 @@ log "تشغيل الخادم على المنفذ $PORT"
 nohup "$PY" -m uvicorn app.main:app --host 0.0.0.0 --port "$PORT" \
     >/tmp/uvicorn.log 2>&1 &
 
-for _ in $(seq 1 30); do
-    curl -sf -m 3 "http://localhost:$PORT/api/v1/health/ready" >/dev/null 2>&1 && break
-    sleep 1
-done
-if curl -sf -m 5 "http://localhost:$PORT/api/v1/health/ready" >/dev/null 2>&1; then
+api_ready() { curl -sf -m 3 "http://localhost:$PORT/api/v1/health/ready"; }
+if wait_until api_ready; then
     log "المنصة جاهزة ✔ — http://localhost:$PORT  (لوحة الإدارة: /ui/admin.html)"
     # Report the owner credential only after proving it works. A redeploy over an
     # existing database keeps the owner row that was seeded the first time, so a

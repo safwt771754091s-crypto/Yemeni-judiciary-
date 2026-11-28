@@ -273,6 +273,49 @@ def test_deploy_installs_packages_noninteractively() -> None:
         )
 
 
+def test_ready_loops_are_bounded_by_wall_clock() -> None:
+    """A readiness loop must not multiply a per-command timeout.
+
+    ``timeout 120 cmd`` inside ``for _ in $(seq 1 30)`` allows 30 x 120s = one
+    hour: the per-command bound does not bound the loop, so the wait can outlive
+    the automation deadline and reproduce "command timed out or was killed".
+    Every readiness wait must go through ``wait_until``, which compares against a
+    wall-clock deadline before each attempt.
+    """
+    for path in _shell_scripts():
+        source = path.read_text(encoding="utf-8")
+        lines = source.splitlines()
+        for number, line in enumerate(lines, start=1):
+            stripped = line.strip()
+            if not (stripped.startswith("for ") and "seq 1" in stripped):
+                continue
+            # A plain retry loop is only acceptable if its body has no bounded
+            # command (which is where the multiplication comes from).
+            body = []
+            for follow in lines[number:]:
+                if follow.strip().startswith("done"):
+                    break
+                body.append(follow)
+            unbounded = not any(
+                _is_bounded(item) or item.strip().startswith("curl") for item in body
+            )
+            assert unbounded, (
+                f"{path}:{number}: retry loop wraps a bounded command, so the wait "
+                f"is rounds x timeout; use wait_until (READY_TIMEOUT) instead"
+            )
+
+
+def test_wait_helper_bounds_against_a_deadline() -> None:
+    """``wait_until`` must derive a deadline, not count iterations."""
+    for path in _shell_scripts():
+        source = path.read_text(encoding="utf-8")
+        assert "wait_until()" in source, f"{path}: no wall-clock wait helper"
+        assert "READY_TIMEOUT=" in source, f"{path}: the wait bound must be named"
+        assert "$(( $(date +%s) + READY_TIMEOUT ))" in source, (
+            f"{path}: wait_until must compute a deadline from the clock"
+        )
+
+
 def test_suite_does_not_read_credentials_from_a_dotenv() -> None:
     """A deployed .env must not change what the tests see.
 

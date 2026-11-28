@@ -24,15 +24,28 @@ LONG_TIMEOUT="${LONG_TIMEOUT:-600}"
 run() { timeout -k 10 "$CMD_TIMEOUT" "$@"; }
 run_long() { timeout -k 20 "$LONG_TIMEOUT" "$@"; }
 
+# Readiness waits are bounded by WALL CLOCK, not by iteration count. An iteration
+# that calls a bounded command can itself take CMD_TIMEOUT seconds, so a
+# 30-iteration loop over a 120s command can block for an hour before it gives up -
+# longer than the automation deadline, which is the same "timed out or was killed"
+# symptom the per-command bound was meant to remove. wait_until() checks the
+# deadline *before* each attempt, so the whole wait can never outlive it.
+READY_TIMEOUT="${READY_TIMEOUT:-180}"
+wait_until() {
+    local deadline=$(( $(date +%s) + READY_TIMEOUT ))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        "$@" >/dev/null 2>&1 && return 0
+        sleep 2
+    done
+    return 1
+}
+
 # 1. Docker engine -----------------------------------------------------------
 if ! run sudo -n docker info >/dev/null 2>&1; then
     log "تشغيل محرك Docker"
     nohup sudo -n dockerd >/tmp/dockerd.log 2>&1 &
-    for _ in $(seq 1 30); do
-        run sudo -n docker info >/dev/null 2>&1 && break
-        sleep 1
-    done
-    run sudo -n docker info >/dev/null 2>&1 || die "لم يبدأ Docker — راجع /tmp/dockerd.log"
+    docker_up() { run sudo -n docker info; }
+    wait_until docker_up || die "لم يبدأ Docker خلال ${READY_TIMEOUT}ث — راجع /tmp/dockerd.log"
 fi
 log "Docker يعمل"
 
@@ -48,14 +61,12 @@ if [ -z "$(pg_container)" ]; then
     log "تشغيل قاعدة البيانات"
     run_long sudo -n docker compose up -d postgres >/dev/null 2>&1
 fi
-for _ in $(seq 1 30); do
+db_ready() {
     CID="$(pg_container)"
-    [ -n "$CID" ] && run sudo -n docker exec "$CID" pg_isready -U legal -d legal_ai >/dev/null 2>&1 && break
-    sleep 1
-done
+    [ -n "$CID" ] && run sudo -n docker exec "$CID" pg_isready -U legal -d legal_ai
+}
+wait_until db_ready || die "قاعدة البيانات لا تستجيب خلال ${READY_TIMEOUT}ث"
 CID="$(pg_container)"
-[ -n "$CID" ] && run sudo -n docker exec "$CID" pg_isready -U legal -d legal_ai >/dev/null 2>&1 \
-    || die "قاعدة البيانات لا تستجيب"
 log "قاعدة البيانات جاهزة"
 
 # The host port is whatever Compose published (5433 in docker-compose.yml, to
@@ -99,12 +110,6 @@ log "تشغيل الخادم على المنفذ $PORT"
 nohup .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port "$PORT" \
     >/tmp/uvicorn.log 2>&1 &
 
-for _ in $(seq 1 30); do
-    curl -sf -m 3 "http://localhost:$PORT/api/v1/health/ready" >/dev/null 2>&1 && break
-    sleep 1
-done
-if curl -sf -m 5 "http://localhost:$PORT/api/v1/health/ready" >/dev/null 2>&1; then
-    log "المنصة جاهزة ✔"
-else
-    die "الخادم لم يستجب — راجع /tmp/uvicorn.log"
-fi
+api_ready() { curl -sf -m 3 "http://localhost:$PORT/api/v1/health/ready"; }
+wait_until api_ready || die "الخادم لم يستجب خلال ${READY_TIMEOUT}ث — راجع /tmp/uvicorn.log"
+log "المنصة جاهزة ✔"
