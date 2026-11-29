@@ -143,7 +143,7 @@ DEFAULT_COURT_NAME="المحكمة الابتدائية"
 DEFAULT_CASE_TYPE=مدني
 
 # Secrets are generated, never published. A committed default is equivalent to
-# no authentication, and `validate_production_settings` refuses to start with one
+# no authentication, and validate_production_settings() refuses to start with one
 # — so a fixed default here would make every deploy fail its readiness probe.
 JWT_SECRET=$(head -c 48 /dev/urandom | base64 | tr -d '\n=+/')
 ACCESS_TOKEN_EXPIRE_MINUTES=720

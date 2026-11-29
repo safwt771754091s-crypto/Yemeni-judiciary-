@@ -348,3 +348,24 @@ def test_deploy_never_reports_a_credential_it_did_not_verify() -> None:
     )
     reset_tool = ROOT / "scripts" / "reset_owner_password.py"
     assert reset_tool.is_file(), f"missing {reset_tool}"
+
+
+def test_deploy_heredoc_never_executes_a_comment() -> None:
+    """The generated `.env` must not run commands hidden in its own comments.
+
+    ``cat > .env <<EOF`` is an *unquoted* heredoc, so the shell still expands
+    ``$(...)`` and backticks in it. A comment that named
+    ``validate_production_settings`` in backticks therefore executed it as a
+    command: the deploy printed "command not found" and, because the text was
+    consumed, wrote a truncated comment into the operator's `.env`. Any
+    backtick inside that heredoc is a latent command injection in a file that
+    holds the JWT and owner secrets, so it must never appear.
+    """
+    source = (ROOT / "scripts" / "deploy_native.sh").read_text(encoding="utf-8")
+    assert "cat > .env <<EOF" in source, "the .env heredoc moved; revisit this guard"
+    body = source.split("cat > .env <<EOF", 1)[1].split("\nEOF", 1)[0]
+    for number, line in enumerate(body.splitlines(), start=1):
+        assert "`" not in line, (
+            "backticks inside the .env heredoc run as a command and are eaten from "
+            f"the file (line {number} of the heredoc): {line.strip()}"
+        )
