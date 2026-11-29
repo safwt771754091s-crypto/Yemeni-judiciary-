@@ -1,6 +1,9 @@
 """Provider behaviour the pipeline depends on: retries, and offline grounding."""
 from __future__ import annotations
 
+import asyncio
+import time
+
 import pytest
 
 from app.core.errors import LLMError
@@ -162,7 +165,10 @@ async def test_embedding_provider_retries_a_rate_limited_batch(monkeypatch):
     provider.model = "test-embedding"
     provider.dim = 4
     provider._client = _Client()
+    # Clamp the backoff: the point is that the batch is retried, not that the
+    # suite waits out the provider's "retry in 1s" hint.
     monkeypatch.setattr(embeddings_module.settings, "llm_retry_base_delay_seconds", 0.01)
+    monkeypatch.setattr(embeddings_module.settings, "llm_retry_max_delay_seconds", 0.05)
 
     vectors = await provider.embed_documents(["نص أول", "نص ثان"])
     assert provider._client.embeddings.calls == 2
@@ -334,3 +340,80 @@ async def test_judgment_chain_still_drafts_offline(seeded_store):
     assert envelope.draft.preamble.case_number == "1445/2026"
     assert envelope.grounding_score is not None
     assert meta["provider"].endswith("+offline")
+
+
+class _HangingProvider:
+    """Accepts the connection, then never answers — the case that got a run killed."""
+
+    name = "hanging"
+    model = "hanging"
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.timeouts: list[float | None] = []
+
+    async def complete(self, **kwargs) -> Completion:
+        self.calls += 1
+        self.timeouts.append(kwargs.get("timeout"))
+        raise LLMError("read timeout", details="timed out")
+
+
+def test_retries_cannot_outlive_the_call_budget(monkeypatch):
+    """Four 120s attempts plus backoff is ~8 minutes per call, 33 minutes per case.
+
+    That is what the scheduled run hit: the process was killed mid-pipeline with
+    no diagnosable error. The whole call — retries and backoff included — must
+    fit inside ``llm_call_budget_seconds`` and fail with a real error.
+    """
+    from app.llm import chains as chains_module
+
+    monkeypatch.setattr(chains_module.settings, "llm_call_budget_seconds", 3.0)
+    monkeypatch.setattr(chains_module.settings, "llm_timeout_seconds", 120.0)
+    monkeypatch.setattr(chains_module.settings, "llm_retry_base_delay_seconds", 0.0)
+
+    provider = _HangingProvider()
+    chain = LegalChain(name="t", system_prompt="s", provider=provider)
+
+    started = time.monotonic()
+    with pytest.raises(LLMError):
+        asyncio.run(chain.run(["body"]))
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 5.0, f"call ran {elapsed:.1f}s against a {3.0}s budget"
+    # Each attempt is bounded by what is left of the budget, not by the 120s
+    # per-attempt default, so four attempts cannot stack up to eight minutes.
+    assert provider.timeouts, "the provider was never called"
+    assert all(t is None or t <= 3.0 for t in provider.timeouts), provider.timeouts
+
+
+def test_budget_exhaustion_names_the_budget_not_the_provider(monkeypatch):
+    """The operator must be able to tell a stalled provider from a wrong key."""
+    from app.llm import chains as chains_module
+
+    monkeypatch.setattr(chains_module.settings, "llm_call_budget_seconds", 0.0)
+    provider = _HangingProvider()
+    chain = LegalChain(name="t", system_prompt="s", provider=provider)
+
+    with pytest.raises(LLMError) as excinfo:
+        asyncio.run(chain.run(["body"]))
+    assert "budget" in str(getattr(excinfo.value, "details", "")).lower()
+    assert provider.calls == 0
+
+
+def test_the_embedding_batch_is_bounded_by_the_same_budget(monkeypatch):
+    """A stalled embedding provider must not outlive the run either."""
+    from app.llm import embeddings as embeddings_module
+
+    monkeypatch.setattr(embeddings_module.settings, "llm_call_budget_seconds", 0.0)
+
+    provider = embeddings_module.OpenAIEmbeddingProvider.__new__(
+        embeddings_module.OpenAIEmbeddingProvider
+    )
+    provider.model = "test-embedding"
+    provider.dim = 4
+    provider._client = type("C", (), {"embeddings": object()})()
+
+    started = time.monotonic()
+    with pytest.raises(LLMError):
+        asyncio.run(provider.embed_documents(["نص"]))
+    assert time.monotonic() - started < 5.0

@@ -46,7 +46,12 @@ async def test_explicitly_cited_articles_are_always_pinned(seeded_store):
 async def test_case_type_selects_appropriate_corpus():
     assert sources_for_case_type("تجاري") and "commercial_law" in sources_for_case_type("تجاري")
     assert "evidence_law" in sources_for_case_type("مدني")
-    assert sources_for_case_type(None) is None
+    # An unknown or missing case type must never widen the search to the whole
+    # corpus. It used to return ``None``, which the store read as "no filter" —
+    # so a typo silently searched every law instead of the relevant ones.
+    fallback = sources_for_case_type(None)
+    assert fallback, "a missing case type must fall back to a concrete corpus, not None"
+    assert sources_for_case_type("نوع-غير-معروف") == fallback
 
 
 async def test_retrieval_returns_empty_when_corpus_is_empty():

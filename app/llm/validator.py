@@ -12,7 +12,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.core.config import settings
 from app.core.text_utils import normalize_arabic, to_western_digits
+from app.llm import embeddings as embeddings_module
 
 _ARTICLE_NUM = re.compile(r"(\d{1,5})")
 
@@ -80,6 +82,24 @@ def _quote_matches(quote: str, content: str, *, min_overlap: float = 0.55) -> bo
     return len(q_terms & c_terms) / len(q_terms) >= min_overlap
 
 
+def citation_floor() -> float:
+    """The relevance floor a citation must clear, on the active embedder's scale.
+
+    ``min_citation_score`` is calibrated on a semantic embedder's cosine scale.
+    The offline hashing embedder measures shared n-grams and compresses
+    similarity into a much lower band, so the same number would reject every
+    article; ``citation_threshold_scale`` rescales the floor per embedder.
+
+    Every caller that validates citations uses this, so the judgment, the
+    assistant and the drafting path apply one relevance policy. Passing no floor
+    at all accepted any retrieved article — however weakly related — as a
+    citation and let ``grounding_score`` read 1.0 on an ungrounded document.
+    """
+    provider = embeddings_module.embedding_provider
+    scale = getattr(provider, "citation_threshold_scale", 1.0)
+    return round(settings.min_citation_score * scale, 4)
+
+
 def validate_citations(
     citations: Iterable[dict[str, Any]],
     retrieved: list[dict[str, Any]],
@@ -110,7 +130,11 @@ def validate_citations(
             continue
 
         similarity = float(source.get("similarity") or 0.0)
-        if min_similarity and similarity < min_similarity:
+        # A provision the parties pleaded by number is relevant on the pleadings,
+        # so the wording-similarity gate does not apply to it: an exact-number
+        # lookup scores near zero against the case text even when the provision
+        # is the one the claim rests on.
+        if min_similarity and similarity < min_similarity and not source.get("pleaded"):
             report.unverified.append(f"{label} (ملاءمة منخفضة {similarity:.2f})")
             continue
 
@@ -129,9 +153,11 @@ def validate_citations(
                 "article_label": source.get("article_label") or label,
                 "law_title": source.get("law_title") or citation.get("law_title") or "",
                 "law_number": source.get("law_number"),
+                "promulgation_year": source.get("promulgation_year"),
                 "source_type": source.get("source_type"),
                 "article_id": source.get("article_id"),
                 "similarity": similarity or None,
+                "pleaded": bool(source.get("pleaded")),
             }
         )
 

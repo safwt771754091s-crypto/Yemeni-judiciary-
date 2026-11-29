@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core.case_access import build_scope
 from app.core.errors import ValidationError
 from app.core.logging import get_logger
 from app.db.repositories import case_repository
@@ -204,7 +205,10 @@ class AdminService:
                 "articles": sum(int(s.get("articles") or 0) for s in stats),
                 "by_source": stats,
             },
-            "cases": await case_repository.count_cases(),
+            # The dashboard reports the caller's own caseload, not the platform
+            # total: a bare count across every court still tells an administrator
+            # how much litigation other courts hold, which is not their business.
+            "cases": await case_repository.count_cases(scope=build_scope(user)),
             "audit_events": await case_repository.count_audit(),
         }
 

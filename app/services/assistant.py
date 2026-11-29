@@ -27,7 +27,7 @@ from typing import Any
 from app.core.logging import get_logger
 from app.db.assistant_repository import AssistantRepository, assistant_repository
 from app.llm.chains import build_assistant_chain
-from app.llm.validator import validate_citations
+from app.llm.validator import citation_floor, validate_citations
 from app.schemas.assistant import (
     AssistantAnswer,
     AssistantCitation,
@@ -101,7 +101,11 @@ class AssistantService:
         )
         data = result.data or {}
 
-        report = validate_citations(data.get("cited_articles") or [], article_dicts)
+        report = validate_citations(
+            data.get("cited_articles") or [],
+            article_dicts,
+            min_similarity=citation_floor(),
+        )
         citations = [AssistantCitation.model_validate(c) for c in report.verified]
 
         answer_text = str(data.get("answer") or "").strip()

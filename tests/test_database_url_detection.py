@@ -8,6 +8,8 @@ in-memory store, so accounts vanish on a cold start.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from app.core.config import Settings
@@ -23,9 +25,14 @@ ALL_NAMES = ["NEON_DATABASE_URL", *ALIASES]
 
 
 @pytest.fixture(autouse=True)
-def _clear_env(monkeypatch: pytest.MonkeyPatch) -> None:
+def _clear_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in ALL_NAMES:
         monkeypatch.delenv(name, raising=False)
+    # Settings reads a relative ".env". A machine that has deployed the platform
+    # has one, and its DATABASE_URL would satisfy every "no URL configured"
+    # assertion below, so the suite would fail for a reason that has nothing to
+    # do with the code. Run from an empty directory: no .env is found.
+    monkeypatch.chdir(tmp_path)
 
 
 @pytest.mark.parametrize("name", ALL_NAMES)

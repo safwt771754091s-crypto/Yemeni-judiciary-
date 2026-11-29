@@ -6,7 +6,9 @@ Operational notes for any agent working in this repository.
 
 `tests/conftest.py` forces `SUPABASE_DB_URL=""`, `EMBEDDING_PROVIDER=hash`,
 `LLM_PROVIDER=mock` and `N8N_ENABLED=false` before the app is imported, so the
-suite needs no database, no network and no secrets. It runs in about 15 seconds.
+suite needs no database, no network and no secrets. It runs in about 35 seconds;
+the floor is two administrative-retrieval tests that embed the whole excerpt, so
+do not chase the number with sleeps or skips.
 
 The suite seeds from `app/data/samples/yemeni_laws_excerpt.json`, a trimmed copy
 of the full corpus. The excerpt must contain every code the case-type routing in
@@ -16,7 +18,7 @@ tests. Add the code to `KEEP` in `scripts/make_test_excerpt.py`, run
 `tests/test_retrieval.py` will keep the two in step.
 
 ```bash
-.venv/bin/python -m pytest -q      # ~15s, no network
+.venv/bin/python -m pytest -q      # ~35s, no network
 .venv/bin/ruff check app tests scripts
 ```
 
@@ -44,6 +46,15 @@ output and was killed. Every command you run must be able to finish on its own:
 - `pytest.ini` sets a 120s per-test timeout (`pytest-timeout`) and
   `tests/conftest.py` sets a 10s default socket timeout. Keep both. If you add a
   dependency that opens connections, give it an explicit timeout.
+- A provider call must be bounded by **both** a per-attempt timeout and a
+  wall-clock budget for the whole call, retries included. `llm_timeout_seconds`
+  alone bounds one attempt, so `llm_max_retries: 3` turned one stalled call into
+  four 120s attempts — 8 minutes per call, 33 minutes for the four calls a case
+  needs — and the run was killed instead of failing. `LegalChain` and the
+  embedding provider use `app/llm/retry.attempt_timeout()` against
+  `llm_call_budget_seconds`; `tests/test_llm_resilience.py` fails if a hanging
+  provider can outlive that budget. Never sleep on the production retry backoff
+  in a test: `tests/conftest.py` zeroes `LLM_RETRY_BASE_DELAY_SECONDS`.
 - A direct `asyncpg.connect(...)` must pass **both** `timeout` (establishing the
   connection) and `command_timeout` (each statement). `timeout` alone leaves a
   stuck `create index` or a lock-waiting `alter table` running forever, which is
@@ -53,6 +64,18 @@ output and was killed. Every command you run must be able to finish on its own:
   never return. Do not call them from an automated command; use `make serve` or
   `make deploy`, which background the server. `tests/test_run_safety.py` fails
   if either target loses its "never return" warning.
+- The deploy scripts (`scripts/deploy_native.sh`, `scripts/serve_public.sh`) must
+  wrap **every** external command in the `run`/`run_long` helpers, which apply
+  `timeout`. A bare `apt-get`, `psql`, `createdb`, `pg_ctlcluster` or `docker`
+  call can block on a network that never answers or a lock that never clears;
+  that is what timed out the run stuck on "Apply schema to local pgvector
+  database". `tests/test_run_safety.py` fails if a bare call returns.
+- A readiness wait must be bounded by **wall clock**, not by iteration count.
+  `for _ in $(seq 1 30); do timeout 120 cmd; done` allows a full hour, because
+  the per-command bound is multiplied by the number of rounds. Both scripts use
+  `wait_until` against `READY_TIMEOUT` (default 180s, enough for a Postgres
+  crash-recovery replay), which checks the deadline before each attempt.
+  `tests/test_run_safety.py` fails on a retry loop that wraps a bounded command.
 
 ## Dependabot auto-merge
 
@@ -116,6 +139,24 @@ page's shell script). `tests/test_portals_assistant.py` asserts the static
 assets are served and that `/` returns the landing page. When you add a page,
 add it to `INSTALL_PAGES` and to the static-asset list, and regenerate the
 manifest screenshots if the layout changes.
+
+## One canonical host
+
+Three Vercel projects deploy this same repository, but only the official one
+(`yemeni-judiciary.vercel.app`) has the database credentials. The other two
+answer from the in-memory store and would lose every account on a cold start, so
+`CANONICAL_HOST` names the one real host and `REDIRECT_HOSTS` lists the
+duplicates; a request that arrives under a duplicate gets a 308 to the canonical
+host, path and query preserved. `tests/test_canonical_host.py` covers it.
+
+- To retire another duplicate, append its hostname to `REDIRECT_HOSTS` (in
+  `.env`/the Vercel dashboard, or the default in `app/core/config.py`).
+- The list is a comma-separated string, not a JSON array: pydantic-settings
+  parses a `list` field as JSON and would reject `a,b`. Read it through
+  `settings.redirect_host_names`.
+- Clearing `CANONICAL_HOST` disables the redirect, which is what a self-hosted
+  install or a local run wants. A host not listed in `REDIRECT_HOSTS` is always
+  served locally, so Vercel preview URLs keep working.
 
 ## Neon tooling
 

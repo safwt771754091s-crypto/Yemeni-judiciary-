@@ -75,9 +75,33 @@ def test_verify_token_rejects_a_wrong_secret(configured_n8n):
     assert not client.verify_token("")
 
 
-def test_inbound_auth_is_open_when_no_secret_is_configured(monkeypatch):
+def test_verify_token_fails_closed_when_no_secret_is_configured(monkeypatch):
+    """A missing secret must never read as a successful check.
+
+    Regression: this returned ``True`` with no secret configured, so any caller
+    that used ``verify_token`` as its guard accepted anonymous requests.
+    """
     monkeypatch.setattr(settings, "n8n_hmac_secret", None)
-    assert N8NClient().verify_token(None)
+    client = N8NClient()
+    assert not client.verify_token(None)
+    assert not client.verify_token("anything")
+
+
+def test_inbound_gate_is_inert_when_no_secret_is_configured(monkeypatch):
+    """With no n8n channel there is nothing to authenticate against.
+
+    The route's own authentication still applies; the channel gate simply does
+    not add a requirement it cannot verify.
+    """
+    monkeypatch.setattr(settings, "n8n_hmac_secret", None)
+    assert N8NClient().inbound_allowed(None)
+
+
+def test_inbound_gate_requires_the_token_when_a_secret_is_configured(configured_n8n):
+    client = N8NClient()
+    assert client.inbound_allowed(SECRET)
+    assert not client.inbound_allowed(None)
+    assert not client.inbound_allowed("wrong")
 
 
 def test_token_check_does_not_hash_the_value(configured_n8n):

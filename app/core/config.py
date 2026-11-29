@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-3-large"
     embedding_dim: int = 1536
     embedding_batch_size: int = 64
+    #: Timeout for one embedding request. Embedding a batch is bounded like a
+    #: chat completion so a stalled provider cannot outlive the run budget.
+    llm_embeddings_timeout_seconds: float = 60.0
 
     # --- llm ---
     llm_provider: Literal["mock", "openai", "anthropic", "openai_compatible"] = "mock"
@@ -85,6 +88,14 @@ class Settings(BaseSettings):
     llm_max_retries: int = 3
     llm_retry_base_delay_seconds: float = 2.0
     llm_retry_max_delay_seconds: float = 60.0
+    #: Total wall-clock budget for one logical LLM call, retries and backoff
+    #: included. Without it the budget is (llm_max_retries + 1) x
+    #: llm_timeout_seconds + backoff — about 8 minutes per call, and 33 minutes
+    #: for the four calls one case needs — so a provider that accepts the
+    #: connection and then never answers hangs the request far past any
+    #: caller's deadline and the run is killed instead of failing. Each attempt
+    #: is bounded by whatever remains of this budget.
+    llm_call_budget_seconds: float = 150.0
     #: When the hosted model cannot be reached at all (no internet, DNS failure,
     #: timeout), answer with the deterministic offline reasoner instead of
     #: failing the request. Set LLM_OFFLINE_FALLBACK=false to surface the error.
@@ -138,7 +149,11 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 720
     # The platform owner, seeded on startup if the users table is empty.
     owner_username: str = "owner"
-    owner_password: str = "Owner@Yemen2026"
+    # No default. In production this MUST come from OWNER_PASSWORD; the seed is
+    # refused when it is empty (see ``owner_seed_password``). Outside production
+    # the development fallback below keeps `pytest` and a fresh checkout
+    # runnable without configuration.
+    owner_password: str = ""
     owner_email: str | None = None
     owner_full_name: str = "مالك المنصة"
 
@@ -166,6 +181,25 @@ class Settings(BaseSettings):
     #: Public base URL used to build the links inside outgoing mail. Falls back
     #: to the request's own origin when unset.
     app_base_url: str | None = None
+
+    # --- canonical host ---
+    #: The one hostname the platform answers on. Every request that arrives under a
+    #: different name is answered with a permanent redirect to this one, so a stale
+    #: preview or a duplicate Vercel project cannot quietly serve a second, diverging
+    #: copy of the app (a duplicate without NEON_DATABASE_URL would run on the
+    #: in-memory store and silently lose every account).
+    #:
+    #: The default is the official deployment so the duplicates are retired on the
+    #: next deploy without anyone having to reach the Vercel dashboard. Override it
+    #: (or clear it) with CANONICAL_HOST for a self-hosted or preview deployment.
+    canonical_host: str | None = "yemeni-judiciary.vercel.app"
+    #: Extra hostnames that must redirect to ``canonical_host``. Listed explicitly so
+    #: a Vercel preview URL - a different host every time - keeps working. Stored as
+    #: a comma-separated string because pydantic-settings parses a list field as
+    #: JSON, which would reject the natural ``a,b`` form; read it through
+    #: :attr:`redirect_host_names`.
+    redirect_hosts: str = "yemeni-judiciary-j5et.vercel.app,yemeni-judiciary-ii94.vercel.app"
+
     #: Allow signing in with the email address as well as the username.
     allow_email_login: bool = True
     #: Whether a new self-service account must confirm its email before the
@@ -202,6 +236,7 @@ class Settings(BaseSettings):
         "n8n_hmac_secret",
         "owner_email",
         "app_base_url",
+        "canonical_host",
         "smtp_host",
         "smtp_username",
         "smtp_password",
@@ -270,6 +305,15 @@ class Settings(BaseSettings):
         return bool(self.database_url)
 
     @property
+    def redirect_host_names(self) -> set[str]:
+        """The duplicate hosts to redirect away from, lowercased for lookup."""
+        return {
+            part.strip().lower()
+            for part in self.redirect_hosts.split(",")
+            if part.strip()
+        }
+
+    @property
     def is_production(self) -> bool:
         return self.app_env == "production"
 
@@ -281,6 +325,71 @@ class Settings(BaseSettings):
                 "JWT_SECRET must be set to a strong random value in production"
             )
         return self.jwt_secret
+
+    # The development seed. Deliberately not a module constant that a production
+    # deployment could inherit by accident: ``owner_seed_password`` only reaches
+    # it after the production checks below have run.
+    _DEV_OWNER_PASSWORD = "Owner@Yemen2026"
+
+    @property
+    def owner_seed_password(self) -> str:
+        """The password to seed the first owner with, or raise if it is unsafe.
+
+        In production the password must be supplied explicitly and must not be a
+        credential this repository publishes — anyone who can read the source
+        would otherwise become the platform owner. A missing OWNER_PASSWORD is a
+        misconfiguration, not a reason to fall back to a default, so it fails
+        rather than seeds.
+
+        Outside production the published development seed is allowed so a fresh
+        checkout and the test suite still run without configuration.
+        """
+        from app.core.security import is_known_default_password, validate_password_strength
+
+        password = (self.owner_password or "").strip()
+        if self.is_production:
+            if not password:
+                raise RuntimeError(
+                    "OWNER_PASSWORD must be set in production: refusing to seed the "
+                    "platform owner with a default or empty password"
+                )
+            if is_known_default_password(password):
+                raise RuntimeError(
+                    "OWNER_PASSWORD is a published default and is public knowledge; "
+                    "set a unique password in production"
+                )
+            try:
+                validate_password_strength(password)
+            except Exception as exc:  # ValidationError, without importing it here
+                raise RuntimeError(f"OWNER_PASSWORD is too weak for production: {exc}") from exc
+            return password
+        return password or self._DEV_OWNER_PASSWORD
+
+    def validate_production_settings(self) -> None:
+        """Fail fast on unsafe configuration when running in production.
+
+        Checked at startup, not lazily at first use: a production deployment with
+        an owner row already in the database would otherwise never reach
+        ``owner_seed_password``, and would serve traffic with a credential this
+        repository publishes. Both guards are evaluated so an operator sees every
+        problem at once instead of one per restart.
+        """
+        if not self.is_production:
+            return
+        problems: list[str] = []
+        for label, probe in (
+            ("JWT_SECRET", lambda: self.auth_secret),
+            ("OWNER_PASSWORD", lambda: self.owner_seed_password),
+        ):
+            try:
+                probe()
+            except RuntimeError as exc:
+                problems.append(f"{label}: {exc}")
+        if problems:
+            raise RuntimeError(
+                "unsafe production configuration — refusing to start: "
+                + "; ".join(problems)
+            )
 
 
 @lru_cache

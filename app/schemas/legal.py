@@ -85,6 +85,12 @@ class RetrievedArticle(BaseModel):
     verbatim: bool | None = Field(
         default=None, description="هل النص منقول حرفياً عن المصدر الرسمي"
     )
+    #: The parties pleaded this article by number, so it is relevant to the case
+    #: regardless of how weakly its wording matches the case text. Set by the
+    #: retriever when the article is pinned from an explicit pleading.
+    pleaded: bool = Field(
+        default=False, description="مادة تمسّك بها أحد الطرفين صراحةً في الدعوى"
+    )
 
     @property
     def citation(self) -> str:

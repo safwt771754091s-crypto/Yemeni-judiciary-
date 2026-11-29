@@ -71,22 +71,43 @@ async def test_backup_allowed_for_owner(client: httpx.AsyncClient) -> None:
 # --------------------------------------------------------------------------- #
 # Export / restore round trip
 # --------------------------------------------------------------------------- #
-async def test_export_contains_users_without_plaintext_passwords(
-    client: httpx.AsyncClient,
-) -> None:
+async def test_export_omits_credentials_by_default(client: httpx.AsyncClient) -> None:
+    """A plain export must not carry password hashes.
+
+    The route defaulted to ``include_credentials=true``, so every download of a
+    backup — the routine operator action — was an offline-cracking target for
+    every account on the platform. The default is now the safe one, and the
+    hashes need an explicit, owner-only request.
+    """
     token = await _owner_token(client)
     response = await client.get("/api/v1/backup/export", headers=_auth(token))
     assert response.status_code == 200, response.text
     assert "attachment" in response.headers.get("content-disposition", "")
     snapshot = response.json()
     assert snapshot["format"] == "yemen-legal-backup"
-    assert snapshot["includes_credentials"] is True
+    assert snapshot["includes_credentials"] is False
     users = snapshot["data"]["users"]
     assert any(u["username"] == OWNER for u in users)
-    owner = next(u for u in users if u["username"] == OWNER)
+    assert all("password_hash" not in u for u in users)
+    # Neither the hash nor the plaintext password may appear anywhere.
+    assert "pbkdf2_sha256$" not in response.text
+    assert OWNER_PW not in response.text
+
+
+async def test_export_with_credentials_requires_an_explicit_owner_request(
+    client: httpx.AsyncClient,
+) -> None:
+    token = await _owner_token(client)
+    response = await client.get(
+        "/api/v1/backup/export?include_credentials=true", headers=_auth(token)
+    )
+    assert response.status_code == 200, response.text
+    snapshot = response.json()
+    assert snapshot["includes_credentials"] is True
+    owner = next(u for u in snapshot["data"]["users"] if u["username"] == OWNER)
     # A hash is present, but never the plaintext password.
     assert owner["password_hash"].startswith("pbkdf2_sha256$")
-    assert "Owner@Yemen2026" not in response.text
+    assert OWNER_PW not in response.text
 
 
 async def test_export_without_credentials_omits_hashes(client: httpx.AsyncClient) -> None:
@@ -107,7 +128,11 @@ async def test_restore_round_trip_preserves_users(client: httpx.AsyncClient) -> 
     )
     editor_id = created["id"]
 
-    exported = (await client.get("/api/v1/backup/export", headers=_auth(token))).json()
+    exported = (
+        await client.get(
+            "/api/v1/backup/export?include_credentials=true", headers=_auth(token)
+        )
+    ).json()
     usernames_before = {u["username"] for u in exported["data"]["users"]}
     assert "editor_rt" in usernames_before
 
@@ -118,7 +143,7 @@ async def test_restore_round_trip_preserves_users(client: httpx.AsyncClient) -> 
     restored = await client.post(
         "/api/v1/backup/restore",
         headers=_auth(token),
-        json={"snapshot": exported, "replace": False},
+        json={"snapshot": exported, "replace": False, "include_credentials": True},
     )
     assert restored.status_code == 200, restored.text
     assert {u["username"] for u in user_repository._users.values()} == usernames_before

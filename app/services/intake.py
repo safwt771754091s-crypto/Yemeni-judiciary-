@@ -37,6 +37,7 @@ import time
 import uuid
 from typing import Any
 
+from app.core.case_access import CaseScope
 from app.core.config import settings
 from app.core.legal_lexicon import case_type_label, is_criminal, source_types_for
 from app.core.logging import get_logger
@@ -377,6 +378,7 @@ async def run_intake_pipeline(
     warnings: list[str],
     combined_text: str,
     started: float,
+    scope: CaseScope | None = None,
 ) -> IntakeResponse:
     """Run the full RAG pipeline over a structured case and package the result."""
     from app.services.pipeline import case_pipeline
@@ -387,7 +389,7 @@ async def run_intake_pipeline(
     case_id: uuid.UUID | None = None
 
     if submission.generate_judgment and settings.intake_auto_judgment:
-        pipeline = await case_pipeline.submit(submission)
+        pipeline = await case_pipeline.submit(submission, scope=scope)
         case_id = pipeline.case.id
         judgment_id = pipeline.judgment_id
         warnings.extend(pipeline.warnings)

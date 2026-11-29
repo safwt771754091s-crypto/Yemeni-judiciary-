@@ -158,6 +158,15 @@ PERMISSIONS: frozenset[str] = frozenset(
         # Cases
         "cases.read",
         "cases.write",
+        # Read *every* court's case files, bypassing the court scope. Owner-only
+        # by default and deliberately absent from the admin role: administering
+        # the platform is not standing to read litigants' files. Grant it to an
+        # individual account only as an explicit, auditable decision.
+        "cases.read_all",
+        # Reach the quarantine holding area (legacy files whose court was never
+        # recorded). Separate from cases.read_all so reviewing old files can be
+        # delegated without granting access to live ones.
+        "cases.review_quarantine",
         # Judgments
         "judgments.read",
         "judgments.approve",

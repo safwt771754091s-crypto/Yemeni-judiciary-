@@ -6,13 +6,21 @@ permission and portal-assembly code paths.
 """
 from __future__ import annotations
 
+import uuid
+
 import httpx
 import pytest
 
 from app.core.permissions import Role
 from app.db.user_repository import user_repository
+from app.llm.provider import Completion
 from app.main import app
+from app.schemas.common import LegalSourceType
+from app.schemas.legal import RetrievedArticle
+from app.schemas.workspace import DraftRequest, DraftType
+from app.services.assistant import assistant_service
 from app.services.auth import auth_service
+from app.services.drafting import drafting_service
 
 OWNER = "owner"
 OWNER_PW = "Owner@Yemen2026"
@@ -396,3 +404,195 @@ async def test_pwa_manifest_and_worker_at_root(client: httpx.AsyncClient) -> Non
     assert worker.status_code == 200
     # The worker must be served with a root scope or it cannot cache the origin.
     assert worker.headers.get("service-worker-allowed") == "/"
+
+
+# --------------------------------------------------------------------------- #
+# Citation relevance floor on the assistant and drafting paths
+#
+# The judgment path passed ``min_similarity`` to ``validate_citations`` but the
+# assistant and drafting paths passed nothing, so ``min_similarity`` defaulted to
+# 0.0 and every article the retriever returned counted as a verified citation.
+# An article with 0.02 similarity — same case, but a different statute about
+# appellate jurisdiction — was reported as grounded and ``grounding_score`` read
+# 1.0 on an ungrounded answer. These two tests drive each service end to end with
+# the real ``validate_citations`` and a retrieval layer returning one relevant
+# and one weak article.
+# --------------------------------------------------------------------------- #
+def _relevance_fixture_articles() -> list[RetrievedArticle]:
+    """One article on point, one real article with almost no relevance to the case.
+
+    Similarities are set explicitly so the test states the numbers the floor is
+    compared against, instead of depending on the embedder's scoring.
+    """
+    return [
+        RetrievedArticle(
+            article_id="rel-146",
+            document_id="doc-civil",
+            source_type=LegalSourceType.civil_law,
+            law_title="القانون المدني اليمني",
+            law_number="14",
+            promulgation_year=2002,
+            article_number="146",
+            article_label="المادة (146)",
+            content="العقد شريعة المتعاقدين، فلا يجوز نقضه ولا تعديله إلا باتفاق الطرفين.",
+            similarity=0.80,
+        ),
+        RetrievedArticle(
+            article_id="weak-12",
+            document_id="doc-procedure",
+            source_type=LegalSourceType.civil_procedure,
+            law_title="قانون المرافعات",
+            article_number="12",
+            article_label="المادة (12)",
+            content="تختص محكمة الاستئناف بالنظر في الأحكام الصادرة عن المحاكم الابتدائية.",
+            similarity=0.02,
+        ),
+    ]
+
+
+class _CitationStubChain:
+    """Stands in for the LLM only; ``validate_citations`` runs for real.
+
+    The provider is the boundary under test, not the validator: the test must not
+    replace the verification logic, only supply what a model would have returned.
+    """
+
+    def __init__(self, data: dict) -> None:
+        self._data = data
+
+    async def run(self, _blocks) -> Completion:
+        return Completion(text="", data=self._data, model="stub", provider="stub")
+
+
+def _stub_citation(label: str, law_title: str, quote: str) -> dict:
+    return {"article_label": label, "law_title": law_title, "quote": quote}
+
+
+async def test_assistant_rejects_a_weakly_relevant_citation(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    articles = _relevance_fixture_articles()
+
+    async def _retrieve(**_kwargs):
+        return articles, ["استعلام"]
+
+    monkeypatch.setattr(assistant_service.retrieval, "retrieve_for_case", _retrieve)
+    monkeypatch.setattr(
+        assistant_service,
+        "_chain",
+        _CitationStubChain(
+            {
+                "answer": "الأصل إلزام العقد، ولا يجوز نقضه إلا بالاتفاق.",
+                "reasoning": ["مبدأ العقد شريعة المتعاقدين."],
+                "cited_articles": [
+                    _stub_citation(
+                        "المادة (146)", "القانون المدني اليمني", "العقد شريعة المتعاقدين"
+                    ),
+                    # Exists, resolves, and is quoted correctly — but is about
+                    # appellate jurisdiction, not this contract dispute.
+                    _stub_citation(
+                        "المادة (12)", "قانون المرافعات", "تختص محكمة الاستئناف"
+                    ),
+                ],
+            }
+        ),
+    )
+
+    answer = await assistant_service.ask(
+        user={"id": str(uuid.uuid4()), "username": "lawyer_rel", "role": Role.LAWYER},
+        question="ما حكم الإخلال بتنفيذ الالتزام التعاقدي؟",
+    )
+
+    # 1. The on-point article is still accepted.
+    labels = [c.article_label for c in answer.cited_articles]
+    assert labels == ["المادة (146)"], labels
+    # 2. The weak article is not counted as verified, and the reason is recorded.
+    assert answer.needs_review is True
+    # 3. A single weak citation cannot inflate the score to 1.0.
+    assert answer.grounding_score < 1.0
+    assert answer.grounding_score == pytest.approx(0.5)
+
+
+async def test_drafting_rejects_a_weakly_relevant_citation(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    articles = _relevance_fixture_articles()
+
+    async def _retrieve(**_kwargs):
+        return articles, ["استعلام"]
+
+    monkeypatch.setattr(drafting_service.retrieval, "retrieve_for_case", _retrieve)
+    monkeypatch.setattr(
+        drafting_service,
+        "_chain",
+        _CitationStubChain(
+            {
+                "title": "عقد بيع سيارة",
+                "markdown": "# عقد بيع\n\nالبند الأول: يلتزم البائع بتسليم المبيع.",
+                "notes": [],
+                "cited_articles": [
+                    _stub_citation(
+                        "المادة (146)", "القانون المدني اليمني", "العقد شريعة المتعاقدين"
+                    ),
+                    _stub_citation(
+                        "المادة (12)", "قانون المرافعات", "تختص محكمة الاستئناف"
+                    ),
+                ],
+            }
+        ),
+    )
+
+    response = await drafting_service.draft(
+        user={"id": str(uuid.uuid4()), "username": "lawyer_draft", "role": Role.LAWYER},
+        request=DraftRequest(draft_type=DraftType.contract, brief="عقد بيع سيارة مستعملة"),
+    )
+
+    # 1. The on-point article is still accepted.
+    labels = [c.article_label for c in response.cited_articles]
+    assert labels == ["المادة (146)"], labels
+    # 2. The weak article is not counted as verified.
+    assert response.needs_review is True
+    # 3. A single weak citation cannot inflate the score to 1.0.
+    assert response.grounding_score < 1.0
+    assert response.grounding_score == pytest.approx(0.5)
+
+
+async def test_the_assistant_keeps_the_pleaded_exemption(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A provision a party pleaded stays citable even with low wording similarity.
+
+    The floor is a relevance filter for articles the model chose on its own; a
+    provision invoked by number in a party's pleading is relevant on the
+    pleadings. This must survive the change that applies the floor.
+    """
+    pleaded = _relevance_fixture_articles()[1].model_copy(
+        update={"pleaded": True, "similarity": 0.02}
+    )
+
+    async def _retrieve(**_kwargs):
+        return [pleaded], ["استعلام"]
+
+    monkeypatch.setattr(assistant_service.retrieval, "retrieve_for_case", _retrieve)
+    monkeypatch.setattr(
+        assistant_service,
+        "_chain",
+        _CitationStubChain(
+            {
+                "answer": "الدفع بعدم الاختصاص مردود شكلاً.",
+                "cited_articles": [
+                    _stub_citation(
+                        "المادة (12)", "قانون المرافعات", "تختص محكمة الاستئناف"
+                    )
+                ],
+            }
+        ),
+    )
+
+    answer = await assistant_service.ask(
+        user={"id": str(uuid.uuid4()), "username": "lawyer_pleaded", "role": Role.LAWYER},
+        question="هل يختص الاستئناف بنظر هذا الحكم؟",
+    )
+
+    assert [c.article_label for c in answer.cited_articles] == ["المادة (12)"]
+    assert answer.grounding_score == pytest.approx(1.0)

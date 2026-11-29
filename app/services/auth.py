@@ -99,13 +99,15 @@ class AuthService:
         """Create the owner account when the platform has no users yet.
 
         Returns the created user, or ``None`` when an owner already exists.
+        Raises when the configured password is unusable in this environment, so a
+        production deployment cannot silently seed a published credential.
         """
         existing = await self.users.get_by_username(settings.owner_username)
         if existing is not None:
             return None
         owner = await self.users.create(
             username=settings.owner_username,
-            password=settings.owner_password,
+            password=settings.owner_seed_password,
             role=Role.OWNER,
             full_name=settings.owner_full_name,
             email=settings.owner_email,
@@ -223,6 +225,7 @@ class AuthService:
             email=payload.get("email"),
             permissions=payload.get("permissions") or [],
             created_by=str(actor["id"]),
+            court_id=payload.get("court_id"),
         )
         created["effective_permissions"] = self.effective_permissions(created)
         return created
@@ -236,6 +239,11 @@ class AuthService:
             raise NotFoundError("المستخدم غير موجود")
         if Role(target["role"]) is Role.OWNER:
             raise ValidationError("لا يمكن تعديل حساب مالك المنصة")
+        # ``exclude_unset`` on the request means the key is present only when the
+        # caller actually sent it, so a PATCH that never mentions the court leaves
+        # the assignment alone instead of silently clearing it.
+        if "court_id" in payload:
+            payload = {**payload, "set_court": True}
         updated = await self.users.update(user_id, **payload)
         updated["effective_permissions"] = self.effective_permissions(updated)
         return updated

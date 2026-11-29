@@ -23,7 +23,7 @@ logger = get_logger(__name__)
 
 _USER_COLUMNS = (
     "id, username, email, email_verified, full_name, role, is_active, permissions, "
-    "last_login_at, created_by, created_at, updated_at"
+    "court_id, last_login_at, created_by, created_at, updated_at"
 )
 
 
@@ -173,6 +173,7 @@ class UserRepository:
         created_by: str | None = None,
         email_verified: bool = False,
         user_id: uuid.UUID | str | None = None,
+        court_id: uuid.UUID | str | None = None,
     ) -> dict[str, Any]:
         if await self.get_by_username(username):
             raise ConflictError(f"اسم المستخدم «{username}» مستخدم بالفعل")
@@ -188,6 +189,7 @@ class UserRepository:
             "is_active": True,
             "permissions": list(permissions or []),
             "password_hash": hash_password(password),
+            "court_id": uuid.UUID(str(court_id)) if court_id else None,
             "last_login_at": None,
             "created_by": uuid.UUID(created_by) if created_by else None,
             "created_at": _now(),
@@ -197,8 +199,8 @@ class UserRepository:
             row = await database.fetchrow(
                 f"insert into platform_users "
                 "(id, username, email, email_verified, full_name, password_hash, role, "
-                "permissions, created_by) "
-                "values ($1, $2, $3, $4, $5, $6, $7::user_role, $8::jsonb, $9) "
+                "permissions, created_by, court_id) "
+                "values ($1, $2, $3, $4, $5, $6, $7::user_role, $8::jsonb, $9, $10) "
                 "on conflict (id) do nothing "
                 f"returning {_USER_COLUMNS}",
                 payload["id"],
@@ -210,6 +212,7 @@ class UserRepository:
                 payload["role"],
                 _jsonable(payload["permissions"]),
                 payload["created_by"],
+                payload["court_id"],
             )
             if row is not None:
                 return dict(row)
@@ -231,6 +234,8 @@ class UserRepository:
         is_active: bool | None = None,
         permissions: list[str] | None = None,
         password: str | None = None,
+        court_id: uuid.UUID | str | None = None,
+        set_court: bool = False,
     ) -> dict[str, Any]:
         current = await self.get(user_id)
         if current is None:
@@ -239,6 +244,9 @@ class UserRepository:
             raise ValidationError("لا يمكن تغيير دور مالك المنصة")
 
         if self.persistent:
+            # ``set_court`` distinguishes "leave the court alone" (the default for
+            # every existing caller) from "clear this user's court", which a bare
+            # None argument cannot express.
             row = await database.fetchrow(
                 f"update platform_users set "
                 "full_name = coalesce($2, full_name), "
@@ -246,7 +254,8 @@ class UserRepository:
                 "role = coalesce($4::user_role, role), "
                 "is_active = coalesce($5, is_active), "
                 "permissions = coalesce($6::jsonb, permissions), "
-                "password_hash = coalesce($7, password_hash) "
+                "password_hash = coalesce($7, password_hash), "
+                "court_id = case when $9::boolean then $8::uuid else court_id end "
                 f"where id = $1 returning {_USER_COLUMNS}",
                 uuid.UUID(str(user_id)),
                 full_name,
@@ -255,6 +264,8 @@ class UserRepository:
                 is_active,
                 _jsonable(permissions) if permissions is not None else None,
                 hash_password(password) if password else None,
+                uuid.UUID(str(court_id)) if court_id else None,
+                set_court,
             )
             return dict(row)
 
@@ -271,6 +282,8 @@ class UserRepository:
             stored["permissions"] = list(permissions)
         if password:
             stored["password_hash"] = hash_password(password)
+        if set_court:
+            stored["court_id"] = uuid.UUID(str(court_id)) if court_id else None
         stored["updated_at"] = _now()
         return {k: v for k, v in stored.items() if k != "password_hash"}
 

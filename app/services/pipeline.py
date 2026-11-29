@@ -26,6 +26,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from app.core.case_access import CaseScope
 from app.core.logging import get_logger
 from app.db.repositories import case_repository
 from app.schemas.case import (
@@ -49,7 +50,18 @@ class CasePipeline:
         self.judgments = judgment_service
         self.commercial = commercial_engine
 
-    async def submit(self, request: CaseSubmissionRequest) -> CaseSubmissionResponse:
+    async def submit(
+        self,
+        request: CaseSubmissionRequest,
+        *,
+        scope: CaseScope | None = None,
+    ) -> CaseSubmissionResponse:
+        """Run the full pipeline for one case.
+
+        ``scope`` is the submitting user, recorded as the case owner so the file
+        is reachable afterwards only by that user and the administrators. A
+        system caller passes nothing and the row carries no owner.
+        """
         started = time.perf_counter()
         warnings: list[str] = []
 
@@ -74,7 +86,8 @@ class CasePipeline:
                     r.model_dump(mode="json") for r in request.defendant_responses
                 ],
                 "extra": request.extra,
-            }
+            },
+            scope=scope,
         )
         case_id = str(case["id"])
 

@@ -14,6 +14,7 @@ import asyncio
 import hashlib
 import itertools
 import math
+import time
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -21,7 +22,7 @@ from app.core.config import settings
 from app.core.errors import LLMError
 from app.core.logging import get_logger
 from app.core.text_utils import normalize_arabic
-from app.llm.retry import is_retryable, retry_delay
+from app.llm.retry import attempt_timeout, is_retryable, retry_delay
 
 logger = get_logger(__name__)
 
@@ -30,6 +31,10 @@ class EmbeddingProvider(Protocol):
     model: str
     dim: int
 
+    #: Whether similarity values are semantically meaningful and comparable to
+    #: the absolute scale ``min_citation_score`` is calibrated on.
+    semantic: bool
+
     async def embed_documents(self, texts: Sequence[str]) -> list[list[float]]: ...
 
     async def embed_query(self, text: str) -> list[float]: ...
@@ -37,6 +42,13 @@ class EmbeddingProvider(Protocol):
 
 class HashEmbeddingProvider:
     """Deterministic hashing-trick embeddings over words, bigrams and 4-grams."""
+
+    #: Similarity here measures shared n-grams, not meaning, and it is compressed
+    #: into a narrow band near zero (measured ~0.04-0.12 for topically related
+    #: Arabic legal text). It is not on the semantic scale, so the citation floor
+    #: is scaled down to stay a relevance filter instead of rejecting everything.
+    semantic = False
+    citation_threshold_scale = 0.25
 
     def __init__(self, dim: int | None = None) -> None:
         self.dim = dim or settings.embedding_dim
@@ -69,6 +81,9 @@ class HashEmbeddingProvider:
 
 
 class OpenAIEmbeddingProvider:
+    semantic = True
+    citation_threshold_scale = 1.0
+
     def __init__(self) -> None:
         try:
             from openai import AsyncOpenAI
@@ -91,10 +106,19 @@ class OpenAIEmbeddingProvider:
         embedded - vectors that silently belong to a different model.
         """
         last_exc: Exception | None = None
+        # Bounded per batch, like a chat completion: retrying a provider that
+        # never answers must fail rather than stall the run.
+        deadline = time.monotonic() + settings.llm_call_budget_seconds
         for attempt in range(settings.llm_max_retries + 1):
+            timeout = attempt_timeout(deadline, settings.llm_embeddings_timeout_seconds)
+            if timeout <= 0:
+                break
             try:
                 response = await self._client.embeddings.create(
-                    model=self.model, input=list(texts), dimensions=self.dim
+                    model=self.model,
+                    input=list(texts),
+                    dimensions=self.dim,
+                    timeout=timeout,
                 )
                 return [item.embedding for item in response.data]
             except Exception as exc:

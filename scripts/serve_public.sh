@@ -12,20 +12,40 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.."
 PORT="${PORT:-12000}"
-DOCKER="sudo -n docker"
 
 log() { printf '\033[36m==>\033[0m %s\n' "$1"; }
 die() { printf '\033[31mخطأ:\033[0m %s\n' "$1" >&2; exit 1; }
 
-# 1. Docker engine -----------------------------------------------------------
-if ! sudo -n docker info >/dev/null 2>&1; then
-    log "تشغيل محرك Docker"
-    sudo -n dockerd >/tmp/dockerd.log 2>&1 &
-    for _ in $(seq 1 30); do
-        sudo -n docker info >/dev/null 2>&1 && break
-        sleep 1
+# Every external command is bounded, so a docker daemon that never starts, a
+# compose pull that never finishes or a psql that never answers fails the step
+# instead of blocking until the automation deadline kills the whole run.
+CMD_TIMEOUT="${CMD_TIMEOUT:-120}"
+LONG_TIMEOUT="${LONG_TIMEOUT:-600}"
+run() { timeout -k 10 "$CMD_TIMEOUT" "$@"; }
+run_long() { timeout -k 20 "$LONG_TIMEOUT" "$@"; }
+
+# Readiness waits are bounded by WALL CLOCK, not by iteration count. An iteration
+# that calls a bounded command can itself take CMD_TIMEOUT seconds, so a
+# 30-iteration loop over a 120s command can block for an hour before it gives up -
+# longer than the automation deadline, which is the same "timed out or was killed"
+# symptom the per-command bound was meant to remove. wait_until() checks the
+# deadline *before* each attempt, so the whole wait can never outlive it.
+READY_TIMEOUT="${READY_TIMEOUT:-180}"
+wait_until() {
+    local deadline=$(( $(date +%s) + READY_TIMEOUT ))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        "$@" >/dev/null 2>&1 && return 0
+        sleep 2
     done
-    sudo -n docker info >/dev/null 2>&1 || die "لم يبدأ Docker — راجع /tmp/dockerd.log"
+    return 1
+}
+
+# 1. Docker engine -----------------------------------------------------------
+if ! run sudo -n docker info >/dev/null 2>&1; then
+    log "تشغيل محرك Docker"
+    nohup sudo -n dockerd >/tmp/dockerd.log 2>&1 &
+    docker_up() { run sudo -n docker info; }
+    wait_until docker_up || die "لم يبدأ Docker خلال ${READY_TIMEOUT}ث — راجع /tmp/dockerd.log"
 fi
 log "Docker يعمل"
 
@@ -34,28 +54,26 @@ log "Docker يعمل"
 # follows the directory (or COMPOSE_PROJECT_NAME), so it is not safe to hardcode.
 # Resolve the postgres service by its Compose label instead.
 pg_container() {
-    $DOCKER ps -q -f label=com.docker.compose.service=postgres 2>/dev/null | head -n1
+    run sudo -n docker ps -q -f label=com.docker.compose.service=postgres 2>/dev/null | head -n1
 }
 
 if [ -z "$(pg_container)" ]; then
     log "تشغيل قاعدة البيانات"
-    $DOCKER compose up -d postgres >/dev/null 2>&1
+    run_long sudo -n docker compose up -d postgres >/dev/null 2>&1
 fi
-for _ in $(seq 1 30); do
+db_ready() {
     CID="$(pg_container)"
-    [ -n "$CID" ] && $DOCKER exec "$CID" pg_isready -U legal -d legal_ai >/dev/null 2>&1 && break
-    sleep 1
-done
+    [ -n "$CID" ] && run sudo -n docker exec "$CID" pg_isready -U legal -d legal_ai
+}
+wait_until db_ready || die "قاعدة البيانات لا تستجيب خلال ${READY_TIMEOUT}ث"
 CID="$(pg_container)"
-[ -n "$CID" ] && $DOCKER exec "$CID" pg_isready -U legal -d legal_ai >/dev/null 2>&1 \
-    || die "قاعدة البيانات لا تستجيب"
 log "قاعدة البيانات جاهزة"
 
 # The host port is whatever Compose published (5433 in docker-compose.yml, to
 # avoid clashing with a host Postgres). A stale .env may still point at 5432,
 # which would make the seed and the API fail to connect, so override it for the
 # processes this script launches.
-DB_PORT="$($DOCKER port "$CID" 5432/tcp 2>/dev/null | head -n1 | sed 's/.*://')"
+DB_PORT="$(run sudo -n docker port "$CID" 5432/tcp 2>/dev/null | head -n1 | sed 's/.*://')"
 DB_PORT="${DB_PORT:-5433}"
 export SUPABASE_DB_URL="postgresql://legal:legal@127.0.0.1:${DB_PORT}/legal_ai"
 log "عنوان قاعدة البيانات: ${SUPABASE_DB_URL}"
@@ -74,13 +92,13 @@ fi
 
 # 3. Corpus ------------------------------------------------------------------
 # The volume is recreated empty on every recycle, so seed whenever it is empty.
-COUNT=$($DOCKER exec "$CID" psql -U legal -d legal_ai -tAc \
+COUNT=$(run sudo -n docker exec "$CID" psql -U legal -d legal_ai -tAc \
     "select count(*) from legal_articles;" 2>/dev/null | tr -d '[:space:]')
 if [ "${COUNT:-0}" = "0" ]; then
     log "فهرسة المدوّنة القانونية (قد يستغرق دقيقة)"
-    .venv/bin/python scripts/seed_corpus.py >/tmp/seed.log 2>&1 \
-        || die "فشلت الفهرسة — راجع /tmp/seed.log"
-    COUNT=$($DOCKER exec "$CID" psql -U legal -d legal_ai -tAc \
+    run_long .venv/bin/python scripts/seed_corpus.py >/tmp/seed.log 2>&1 \
+        || die "فشلت الفهرسة أو تجاوزت المهلة (${LONG_TIMEOUT}ث) — راجع /tmp/seed.log"
+    COUNT=$(run sudo -n docker exec "$CID" psql -U legal -d legal_ai -tAc \
         "select count(*) from legal_articles;" 2>/dev/null | tr -d '[:space:]')
 fi
 log "المدوّنة القانونية: ${COUNT:-0} مادة"
@@ -92,12 +110,6 @@ log "تشغيل الخادم على المنفذ $PORT"
 nohup .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port "$PORT" \
     >/tmp/uvicorn.log 2>&1 &
 
-for _ in $(seq 1 30); do
-    curl -sf -m 3 "http://localhost:$PORT/api/v1/health/ready" >/dev/null 2>&1 && break
-    sleep 1
-done
-if curl -sf -m 5 "http://localhost:$PORT/api/v1/health/ready" >/dev/null 2>&1; then
-    log "المنصة جاهزة ✔"
-else
-    die "الخادم لم يستجب — راجع /tmp/uvicorn.log"
-fi
+api_ready() { curl -sf -m 3 "http://localhost:$PORT/api/v1/health/ready"; }
+wait_until api_ready || die "الخادم لم يستجب خلال ${READY_TIMEOUT}ث — راجع /tmp/uvicorn.log"
+log "المنصة جاهزة ✔"

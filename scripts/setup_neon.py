@@ -103,9 +103,17 @@ def provision_neon(
 def _connection_uri(api_key: str, project_id: str, branch_id: str | None) -> str:
     """Fetch the connection string for a project, preferring the pooled endpoint.
 
-    The pooler keeps a serverless host from exhausting Postgres connections, and
-    asyncpg's protocol-level prepared statements work through PgBouncer, so the
-    pooled URI is the right default for this deployment.
+    The pooler keeps a serverless host from exhausting Postgres connections, so
+    the pooled URI is the right default here.
+
+    Caveat, and it matters: PgBouncer in ``transaction`` mode does not support
+    protocol-level prepared statements, and asyncpg enables them by default
+    (``statement_cache_size=100``). A pooled DSN therefore needs
+    ``statement_cache_size=0`` on the pool, or the first cached statement fails
+    with "prepared statement ... already exists". This function cannot decide
+    that: the pool in ``app/db/pool.py`` does not set the option yet, because the
+    pooling mode of the deployed Neon endpoint has not been verified. Do not
+    describe the pooled URI as drop-in compatible until it has been.
     """
     query = "database_name=neondb&role_name=neondb_owner&pooled=true"
     if branch_id:

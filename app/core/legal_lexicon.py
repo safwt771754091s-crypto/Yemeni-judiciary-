@@ -13,6 +13,7 @@ fired so a reviewer can audit the decision.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import Enum
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,12 +237,52 @@ def resolve_case_type(value: str | None) -> str | None:
     return CASE_TYPE_ALIASES.get(cleaned)
 
 
-def source_types_for(case_type: str | None) -> list[str] | None:
-    """Legal source types a court applies to this kind of case."""
+#: The canonical case types, as a closed set.
+#:
+#: ``case_type`` drives which codes a case is searched against, so it is a
+#: controlled vocabulary, not free text: a typo used to resolve to ``None`` and
+#: silently widen retrieval to *every* statute, letting a criminal case cite the
+#: civil code. The enum makes that unrepresentable at the API boundary, and
+#: :data:`UNCLASSIFIED_SOURCE_TYPES` keeps an unclassified case inside a
+#: conservative core instead of searching the whole corpus.
+CaseType = Enum(
+    "CaseType",
+    {profile.key: profile.key for profile in CASE_TYPES},
+    type=str,
+    module=__name__,
+    qualname="CaseType",
+)
+
+#: Codes searched when a case cannot be classified.
+#:
+#: Deliberately the general civil/evidence/procedure core rather than the whole
+#: corpus: those are the codes that apply across the widest range of disputes,
+#: and none of them can support a criminal conviction or a family ruling on its
+#: own. A judgment drafted from this fallback is flagged for human review.
+UNCLASSIFIED_SOURCE_TYPES: tuple[str, ...] = (
+    "civil_law",
+    "evidence_law",
+    "civil_procedure",
+)
+
+
+def source_types_for(case_type: str | None) -> list[str]:
+    """Legal source types a court applies to this kind of case.
+
+    Never returns ``None``. An unknown or missing case type used to widen the
+    search to the entire corpus; it now narrows it to
+    :data:`UNCLASSIFIED_SOURCE_TYPES`, so an unclassified case is searched
+    conservatively instead of being matched against every Yemeni statute.
+    """
     key = resolve_case_type(case_type)
     if not key:
-        return None
+        return list(UNCLASSIFIED_SOURCE_TYPES)
     return list(CASE_TYPE_BY_KEY[key].source_types)
+
+
+def is_classified(case_type: str | None) -> bool:
+    """Whether ``case_type`` names a real profile (as opposed to the fallback)."""
+    return resolve_case_type(case_type) is not None
 
 
 def is_criminal(case_type: str | None) -> bool:

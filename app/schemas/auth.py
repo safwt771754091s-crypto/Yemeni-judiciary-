@@ -123,6 +123,9 @@ class UserOut(ORMModel):
     role_label_ar: str = ""
     is_active: bool = True
     permissions: list[str] = Field(default_factory=list)
+    court_id: uuid.UUID | None = Field(
+        default=None, description="المحكمة التي ينتمي إليها المستخدم (عزل القضايا)"
+    )
 
     @model_validator(mode="after")
     def _fill_role_label(self) -> UserOut:
@@ -146,6 +149,9 @@ class UserCreate(BaseModel):
     email: str | None = Field(default=None, max_length=200)
     role: Role = Role.VIEWER
     permissions: list[str] = Field(default_factory=list)
+    court_id: uuid.UUID | None = Field(
+        default=None, description="المحكمة التي ينتمي إليها المستخدم"
+    )
 
     @field_validator("role")
     @classmethod
@@ -162,6 +168,10 @@ class UserUpdate(BaseModel):
     is_active: bool | None = None
     permissions: list[str] | None = None
     password: str | None = Field(default=None, min_length=8, max_length=256)
+    court_id: uuid.UUID | None = Field(
+        default=None,
+        description="المحكمة التي ينتمي إليها المستخدم؛ إرسال null صراحةً يزيل الإسناد",
+    )
 
     @field_validator("role")
     @classmethod

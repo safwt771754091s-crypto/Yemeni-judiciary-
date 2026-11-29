@@ -167,7 +167,7 @@ class BackupService:
         *,
         replace: bool = False,
         dry_run: bool = False,
-        include_credentials: bool = True,
+        include_credentials: bool = False,
     ) -> RestoreResult:
         """Restore a snapshot, optionally clearing existing data first.
 

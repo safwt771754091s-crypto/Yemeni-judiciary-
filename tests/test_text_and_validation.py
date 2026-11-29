@@ -167,6 +167,88 @@ def test_validate_citations_flags_fabricated_quote():
     assert any("لا يطابق" in w for w in report.warnings)
 
 
+def test_validate_citations_rejects_an_irrelevant_retrieved_article():
+    """Resolvability is not relevance.
+
+    A retrieved article that exists but has almost nothing to do with the case
+    must not become a citation just because its number resolved. The audit found
+    the caller passing ``min_similarity=0.0``, which accepted every article the
+    store returned and made ``grounding_score`` read 1.0 on any draft at all.
+    """
+    retrieved = [
+        {
+            "article_label": "المادة (146)",
+            "law_title": "القانون المدني اليمني",
+            "content": "العقد شريعة المتعاقدين، فلا يجوز نقضه ولا تعديله إلا باتفاق الطرفين.",
+            "similarity": 0.8,
+            "article_id": "a1",
+            "source_type": "civil_law",
+        },
+        {
+            "article_label": "المادة (12)",
+            "law_title": "قانون المرافعات",
+            "content": "تختص محكمة الاستئناف بالنظر في الأحكام الصادرة عن المحاكم الابتدائية.",
+            "similarity": 0.02,
+            "article_id": "a9",
+            "source_type": "civil_procedure",
+        },
+    ]
+    citations = [
+        {
+            "article_label": "المادة (146)",
+            "law_title": "القانون المدني اليمني",
+            "quote": "العقد شريعة المتعاقدين",
+            "relevance": "أصل إلزامية العقد",
+        },
+        {
+            "article_label": "المادة (12)",
+            "law_title": "قانون المرافعات",
+            "quote": "تختص محكمة الاستئناف",
+            "relevance": "استشهاد لا صلة له بموضوع الدعوى",
+        },
+    ]
+    report = validate_citations(citations, retrieved, min_similarity=0.18)
+
+    assert [c["article_label"] for c in report.verified] == ["المادة (146)"]
+    # The rejection names the reason, so an operator can tell a fabricated
+    # article from a real one that simply was not relevant enough.
+    assert len(report.unverified) == 1
+    assert report.unverified[0].startswith("المادة (12)")
+    assert "ملاءمة منخفضة" in report.unverified[0]
+    assert report.grounding_score == 0.5
+
+
+def test_a_pleaded_article_is_not_gated_by_similarity():
+    """When a party pleads an article, relevance is established by the pleading.
+
+    The opposing party must answer the provision that was actually invoked, so a
+    low cosine score cannot drop it. The article still has to exist and resolve.
+    """
+    retrieved = [
+        {
+            "article_label": "المادة (146)",
+            "law_title": "القانون المدني اليمني",
+            "content": "العقد شريعة المتعاقدين، فلا يجوز نقضه ولا تعديله إلا باتفاق الطرفين.",
+            "similarity": 0.03,
+            "article_id": "a1",
+            "source_type": "civil_law",
+            "pleaded": True,
+        }
+    ]
+    citations = [
+        {
+            "article_label": "المادة (146)",
+            "law_title": "القانون المدني اليمني",
+            "quote": "العقد شريعة المتعاقدين",
+            "relevance": "النص الذي تمسك به المدعي",
+        }
+    ]
+    report = validate_citations(citations, retrieved, min_similarity=0.18)
+
+    assert [c["article_label"] for c in report.verified] == ["المادة (146)"]
+    assert report.grounding_score == 1.0
+
+
 def test_validate_citations_rejects_number_from_the_wrong_code():
     """A citation naming the Civil Code must not verify against the Procedure Code.
 

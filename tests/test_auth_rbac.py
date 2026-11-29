@@ -174,6 +174,32 @@ async def test_unauthenticated_and_malformed_tokens_are_rejected(client: httpx.A
         await client.get("/api/v1/auth/me", headers={"Authorization": "Basic abc"})
     ).status_code == 401
 
+    # The account endpoint is not the boundary that matters. Case files,
+    # corpus writes and the credential export are, so they are asserted here
+    # too: a token check that only guards /auth/me protects nothing.
+    for path in (
+        "/api/v1/cases",
+        "/api/v1/backup/export",
+    ):
+        assert (await client.get(path)).status_code == 401, path
+        assert (
+            await client.get(path, headers={"Authorization": "Bearer junk"})
+        ).status_code == 401, path
+
+    write = await client.post(
+        "/api/v1/ingestion/text",
+        json={
+            "document": {
+                "source_type": "civil_law",
+                "title_ar": "قانون اختباري",
+                "law_number": "99",
+                "promulgation_year": 2020,
+            },
+            "text": "المادة (1) نص تجريبي.",
+        },
+    )
+    assert write.status_code == 401, write.text
+
 
 # --------------------------------------------------------------------------- #
 # User administration

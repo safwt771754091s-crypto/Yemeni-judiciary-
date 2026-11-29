@@ -35,6 +35,21 @@ os.environ["EMBEDDING_PROVIDER"] = "hash"
 os.environ["LLM_PROVIDER"] = "mock"
 os.environ["N8N_ENABLED"] = "false"
 os.environ["APP_ENV"] = "test"
+# The credential names matter as much as the database ones. A deploy writes a
+# generated OWNER_PASSWORD into .env; without pinning it here, a run that
+# deploys before it tests seeds the owner with that random value and every
+# login assertion fails (401), which looks like a broken auth layer rather than
+# a leaked environment. Pin both so the suite never reads them from a file.
+os.environ["OWNER_USERNAME"] = "owner"
+os.environ["OWNER_PASSWORD"] = "Owner@Yemen2026"
+os.environ["JWT_SECRET"] = "test-secret-not-for-production"
+# A retry test must not sleep on the production backoff. With the default 2s
+# base, the exponential backoff alone cost ~9s of the suite, and a test that
+# exhausted the retry budget would sleep for minutes and be killed by the pytest
+# timeout instead of failing on its assertion. Only the exponential base is
+# zeroed; the ceiling stays at its real value so the provider "retry after" hint
+# is still clamped and asserted as production behaviour.
+os.environ["LLM_RETRY_BASE_DELAY_SECONDS"] = "0"
 
 # The tests speak only to loopback. A connection that slips through to a real
 # host must fail in seconds, not block until the OS gives up and the run times

@@ -18,7 +18,7 @@ from typing import Any
 from app.core.errors import ForbiddenError
 from app.core.logging import get_logger
 from app.llm.chains import build_draft_chain
-from app.llm.validator import validate_citations
+from app.llm.validator import citation_floor, validate_citations
 from app.schemas.workspace import (
     DRAFT_TYPE_LABELS_AR,
     DraftCitation,
@@ -68,7 +68,11 @@ class DraftingService:
         )
         data = result.data or {}
 
-        report = validate_citations(data.get("cited_articles") or [], article_dicts)
+        report = validate_citations(
+            data.get("cited_articles") or [],
+            article_dicts,
+            min_similarity=citation_floor(),
+        )
         citations = [DraftCitation.model_validate(c) for c in report.verified]
 
         markdown = str(data.get("markdown") or "").strip()

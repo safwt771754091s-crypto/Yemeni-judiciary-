@@ -569,7 +569,11 @@ class RetrievalService:
                 ),
             )[1]
             seen.add(best.article_id)
-            pinned.append(best)
+            # A party pleaded this provision by number, so it is relevant to the
+            # case on the pleadings alone. Without the mark, the citation gate
+            # would discard exactly the articles the litigants relied on, because
+            # an exact-number lookup carries no semantic similarity.
+            pinned.append(best.model_copy(update={"pleaded": True}))
         return pinned
 
     @staticmethod
