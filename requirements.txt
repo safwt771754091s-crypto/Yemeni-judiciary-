@@ -2,11 +2,11 @@
 # Core runtime (required for the API + RAG engine to run)
 # ---------------------------------------------------------------------------
 fastapi==0.165.0
-uvicorn[standard]==0.54.0
+uvicorn[standard]==0.55.0
 pydantic==2.14.4
 pydantic-settings==2.16.3
 python-multipart==0.0.34
-httpx==0.28.1
+httpx==0.29.0
 asyncpg==0.32.0
 numpy==2.5.5
 python-dotenv==1.2.4
@@ -20,7 +20,7 @@ pdfplumber==0.11.11
 # installed separately: apt-get install -y tesseract-ocr tesseract-ocr-ara).
 # The intake endpoint degrades gracefully when these are absent.
 # ---------------------------------------------------------------------------
-pymupdf==2.1
+pymupdf==2.2
 Pillow==13.0.0
 pytesseract==0.3.13
 python-docx==1.2.0
@@ -40,7 +40,7 @@ langchain-anthropic==1.7.13
 llama-index-core==0.14.26
 llama-index-vector-stores-postgres==0.10.0
 llama-index-embeddings-openai==0.8.0
-llama-index-llms-openai==0.9.0
+llama-index-llms-openai==0.9.1
 openai==2.54.0
-anthropic==2.14.0
+anthropic==2.16.0
 tiktoken==0.14.0
