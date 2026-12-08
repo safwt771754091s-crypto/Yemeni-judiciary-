@@ -9,8 +9,12 @@ from app.core.logging import get_logger
 from app.db.repositories import case_repository
 from app.db.workspace_repository import WorkspaceRepository, workspace_repository
 from app.schemas.workspace import (
-    PORTAL_WORKSPACE_KINDS, WORKSPACE_KIND_LABELS_AR,
-    WorkspaceItemCreate, WorkspaceItemList, WorkspaceItemOut, WorkspaceItemUpdate,
+    PORTAL_WORKSPACE_KINDS,
+    WORKSPACE_KIND_LABELS_AR,
+    WorkspaceItemCreate,
+    WorkspaceItemList,
+    WorkspaceItemOut,
+    WorkspaceItemUpdate,
 )
 from app.services.auth import auth_service
 
@@ -144,10 +148,8 @@ class WorkspaceService:
             owner_access = False
         if item.get("case_id"):
             case = await case_repository.get_case(str(item["case_id"]), scope=scope)
-            if case is None:
-                return False
             # The linked case is authoritative; do not trust a stale workspace court_id.
-            return True
+            return case is not None
         if scope.sees_every_case:
             return True
         item_court = str(item.get("court_id") or "")
