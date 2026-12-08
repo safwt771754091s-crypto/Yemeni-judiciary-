@@ -81,6 +81,7 @@ class WorkspaceItemOut(ORMModel):
     title: str
     case_id: uuid.UUID | None = None
     case_type: str | None = None
+    court_id: uuid.UUID | None = None
     status: str
     scheduled_at: datetime | None = None
     body: str | None = None
