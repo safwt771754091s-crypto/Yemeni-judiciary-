@@ -65,6 +65,7 @@ from app.db.user_repository import (
 )
 from app.db.vector_store import legal_document_admin_repository, reset_vector_store
 from app.db.workspace_repository import workspace_repository
+from app.db.court_repository import court_repository
 from app.schemas.legal import IngestTextRequest, LegalDocumentCreate
 from app.services.ingestion import ingestion_service
 
@@ -89,6 +90,7 @@ async def clean_state():
     account_token_repository.reset()
     legal_document_admin_repository.reset()
     workspace_repository.reset()
+    court_repository.reset()
     yield
 
 
