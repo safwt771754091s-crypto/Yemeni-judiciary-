@@ -51,6 +51,18 @@ class TestRouting:
         assert all(isinstance(s, str) for s in signals)
 
 
+def test_building_materials_supply_claim_is_commercial_not_execution():
+    text = """المحكمة الابتدائية التجارية
+    دعوى مطالبة المدعى عليه بسداد الرصيد المتبقي من قيمة توريد مواد بناء.
+    أبرم الطرفان عقد توريد مواد بناء، وتم تسليم البضاعة بموجب محاضر استلام.
+    قيمة التوريد اثنا عشر مليون ريال، والمدعي مؤسسة النور لمواد البناء،
+    والمدعى عليه شركة الإعمار للمقاولات."""
+    result = case_classifier.classify(text)
+    assert result.case_type == "تجاري"
+    assert result.case_type != "تنفيذ"
+    assert result.criminal_flag is False
+
+
 class TestNoSubstringFalsePositives:
     """Boundary-aware matching: a term inside a longer word is not a match."""
 
