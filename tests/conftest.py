@@ -57,6 +57,7 @@ os.environ["LLM_RETRY_BASE_DELAY_SECONDS"] = "0"
 # safe here.
 socket.setdefaulttimeout(10.0)
 
+from app.db.court_repository import court_repository
 from app.db.repositories import case_repository
 from app.db.user_repository import (
     account_token_repository,
@@ -89,6 +90,7 @@ async def clean_state():
     account_token_repository.reset()
     legal_document_admin_repository.reset()
     workspace_repository.reset()
+    court_repository.reset()
     yield
 
 

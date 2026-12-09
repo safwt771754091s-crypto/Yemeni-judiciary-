@@ -84,7 +84,14 @@ async def test_foreign_portal_is_forbidden(client: httpx.AsyncClient) -> None:
 # Workspace
 # --------------------------------------------------------------------------- #
 async def test_session_requires_schedule(client: httpx.AsyncClient) -> None:
+    from app.db.court_repository import court_repository
+
+    court = await court_repository.create({
+        "code": "sanaa-primary-test", "name_ar": "المحكمة الابتدائية - صنعاء"
+    })
     judge = await _make_token(client, "judge_w", Role.JUDGE)
+    judge_user = await user_repository.get_by_username("judge_w")
+    await user_repository.update(judge_user["id"], court_id=court["id"], set_court=True)
     response = await client.post(
         "/api/v1/workspace",
         headers=_auth(judge),
@@ -104,6 +111,56 @@ async def test_session_requires_schedule(client: httpx.AsyncClient) -> None:
     assert ok.status_code == 201
     assert ok.json()["kind"] == "session"
     assert ok.json()["kind_label_ar"] == "جلسة"
+
+
+
+
+async def test_shared_workspace_isolated_between_courts(client: httpx.AsyncClient) -> None:
+    from app.db.court_repository import court_repository
+
+    court_a = await court_repository.create({"code": "court-a", "name_ar": "محكمة أ"})
+    court_b = await court_repository.create({"code": "court-b", "name_ar": "محكمة ب"})
+    token_a = await _make_token(client, "judge_court_a", Role.JUDGE)
+    token_b = await _make_token(client, "judge_court_b", Role.JUDGE)
+    user_a = await user_repository.get_by_username("judge_court_a")
+    user_b = await user_repository.get_by_username("judge_court_b")
+    await user_repository.update(user_a["id"], court_id=court_a["id"], set_court=True)
+    await user_repository.update(user_b["id"], court_id=court_b["id"], set_court=True)
+
+    created = await client.post(
+        "/api/v1/workspace", headers=_auth(token_a),
+        json={"kind": "session", "title": "جلسة المحكمة أ",
+              "scheduled_at": "2026-12-10T09:00:00Z"},
+    )
+    assert created.status_code == 201, created.text
+    item_id = created.json()["id"]
+
+    listed_b = await client.get("/api/v1/workspace?kind=session", headers=_auth(token_b))
+    assert listed_b.status_code == 200
+    assert listed_b.json()["total"] == 0
+    detail_b = await client.get(f"/api/v1/workspace/{item_id}", headers=_auth(token_b))
+    assert detail_b.status_code == 403
+    update_b = await client.patch(
+        f"/api/v1/workspace/{item_id}", headers=_auth(token_b),
+        json={"title": "محاولة تعديل من محكمة أخرى"},
+    )
+    assert update_b.status_code == 403
+    delete_b = await client.delete(f"/api/v1/workspace/{item_id}", headers=_auth(token_b))
+    assert delete_b.status_code == 403
+
+    detail_a = await client.get(f"/api/v1/workspace/{item_id}", headers=_auth(token_a))
+    assert detail_a.status_code == 200
+    assert detail_a.json()["court_id"] == str(court_a["id"])
+
+
+async def test_shared_workspace_denies_unassigned_user(client: httpx.AsyncClient) -> None:
+    judge = await _make_token(client, "judge_no_court", Role.JUDGE)
+    response = await client.post(
+        "/api/v1/workspace", headers=_auth(judge),
+        json={"kind": "session", "title": "جلسة بلا محكمة",
+              "scheduled_at": "2026-12-10T09:00:00Z"},
+    )
+    assert response.status_code == 403
 
 
 async def test_contract_is_private_to_author(client: httpx.AsyncClient) -> None:
