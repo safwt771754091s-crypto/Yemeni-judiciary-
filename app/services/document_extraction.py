@@ -193,6 +193,26 @@ def extract_from_bytes(
 # --------------------------------------------------------------------------- #
 # PDF
 # --------------------------------------------------------------------------- #
+def usable_text(text: str) -> bool:
+    """Whether a page's text layer carries real content worth keeping.
+
+    A length test alone is not enough. A PDF whose embedded font has no
+    Unicode map extracts as runs of separators ("······· ·······") or as a
+    string of replacement characters: it is long, and it is worthless. Such a
+    page must be OCR'd, which is the whole point of the per-page decision, so
+    the gate asks for *letters* rather than for characters.
+    """
+    if not text:
+        return False
+    meaningful = sum(
+        1
+        for ch in text
+        if ch.isalpha() or ("\u0660" <= ch <= "\u0669") or ch.isdigit()
+    )
+    # A scanned page that OCR'd to a few stray characters is not usable either.
+    return meaningful >= settings.pdf_text_min_chars
+
+
 def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
     try:
         import pymupdf
@@ -208,12 +228,12 @@ def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
             text = _clean_page_text(page.get_text("text") or "")
             method = "text"
             if (
-                len(text) < settings.pdf_text_min_chars
+                not usable_text(text)
                 and settings.ocr_enabled
                 and _tesseract_available()
             ):
                 ocr_text = _ocr_pdf_page(page, pymupdf)
-                if len(ocr_text) > len(text):
+                if usable_text(ocr_text) or len(ocr_text) > len(text):
                     text, method = ocr_text, "ocr"
                     ocr_pages.append(index + 1)
             result.pages.append(ExtractedPage(number=index + 1, text=text, method=method))

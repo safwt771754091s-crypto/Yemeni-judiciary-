@@ -29,6 +29,7 @@ from typing import Any
 from app.core.case_access import CaseScope
 from app.core.logging import get_logger
 from app.db.repositories import case_repository
+from app.llm.validator import is_offline_output
 from app.schemas.case import (
     CaseSubmissionRequest,
     CaseSubmissionResponse,
@@ -185,8 +186,13 @@ class CasePipeline:
             )
             judgment_id = record["id"]
             # Refresh so the response reflects the final persisted status
-            # rather than the state captured when the case was created.
-            case = await self.cases.update_case_status(case_id, "judgment_ready") or case
+            # rather than the state captured when the case was created. An
+            # offline draft is stored, but the case is not marked ready: no
+            # model read the file, so a reviewer must look at it.
+            final_status = (
+                "needs_review" if is_offline_output(envelope) else "judgment_ready"
+            )
+            case = await self.cases.update_case_status(case_id, final_status) or case
 
         await self.cases.audit(
             "case",
