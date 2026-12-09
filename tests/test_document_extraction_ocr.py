@@ -94,7 +94,7 @@ class TestPdfOcrFallback:
 
         status = ocr_status()
         if not (status["enabled"] and status["available"]):
-            pytest.skip("Tesseract is not installed in this environment")
+            pytest.skip("Tesseract is not installed; run `apt-get install tesseract-ocr tesseract-ocr-ara`")
 
         garbage = "········· ······· ·········· ········ " * 5
         result = extract_from_bytes("broken-layer.pdf", self._pdf(garbage, with_scan=True))
@@ -109,3 +109,42 @@ class TestPdfOcrFallback:
             "typed.pdf", self._pdf("Civil Case No. 001/2026 filed at the registry.", False)
         )
         assert result.pages[0].method == "text"
+
+    def test_true_scan_with_no_text_layer_is_read(self):
+        """The case the whole OCR path exists for: pixels only, no text at all."""
+        from app.services.document_extraction import extract_from_bytes
+
+        status = ocr_status()
+        if not (status["enabled"] and status["available"]):
+            pytest.skip("Tesseract is not installed; run `apt-get install tesseract-ocr tesseract-ocr-ara`")
+
+        data = self._pdf("", with_scan=True)
+        with pytest.importorskip("pymupdf").open(stream=data, filetype="pdf") as doc:
+            assert doc[0].get_text("text").strip() == "", "fixture must carry no text"
+
+        result = extract_from_bytes("scan.pdf", data)
+        page = result.pages[0]
+        assert page.method == "ocr"
+        assert result.used_ocr is True
+        assert "المحكمة" in page.text
+        assert "شركة النور" in page.text
+
+    def test_page_nothing_can_read_is_reported_not_passed_as_text(self):
+        """OCR finding nothing must not leave the garbage layer looking like text.
+
+        A page of dots is unreadable. Keeping the layer hands the pipeline 188
+        characters it believes are the case, and the clerk is never told the
+        page was not read.
+        """
+        from app.services.document_extraction import extract_from_bytes
+
+        status = ocr_status()
+        if not (status["enabled"] and status["available"]):
+            pytest.skip("Tesseract is not installed; run `apt-get install tesseract-ocr tesseract-ocr-ara`")
+
+        garbage = "." * 300
+        result = extract_from_bytes("dots.pdf", self._pdf(garbage, with_scan=False))
+        page = result.pages[0]
+        assert page.method == "unreadable"
+        assert page.text == ""
+        assert any("تعذّرت قراءة الصفحات" in w for w in result.warnings)
