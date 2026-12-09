@@ -175,8 +175,6 @@ class Settings(BaseSettings):
         Role.LAWYER,
         Role.JUDGE,
         Role.PROSECUTOR,
-        Role.EXECUTION_JUDGE,
-        Role.COURT_CLERK,
     ]
 
     # --- account self-service: email, password reset, verification ---
