@@ -12,6 +12,8 @@
   const KIND_LABELS = {
     session: "جلسة", memo: "مذكرة", contract: "عقد",
     investigation: "محضر تحقيق", charge: "قرار اتهام", note: "ملاحظة بحث",
+    execution_file: "ملف تنفيذ", execution_action: "إجراء تنفيذي",
+    registry_record: "قيد المحكمة", filing: "وارد/صادر وتبليغ",
   };
   const DRAFT_LABELS = {
     contract: "عقد", defence: "مذكرة دفاع", charge: "قرار اتهام",
