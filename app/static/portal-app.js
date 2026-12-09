@@ -247,6 +247,8 @@
   const PERM_FOR_KIND = {
     session: "sessions.manage", memo: "memos.review", contract: "contracts.draft",
     investigation: "prosecution.manage", charge: "prosecution.manage", note: "research.read",
+    execution_file: "execution.manage", execution_action: "execution.manage",
+    registry_record: "registry.manage", filing: "registry.manage",
   };
 
   async function loadItems() {
