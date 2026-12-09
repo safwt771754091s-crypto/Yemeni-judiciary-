@@ -1,4 +1,5 @@
 """Regression tests for the execution-judge and court-clerk portals."""
+from app.core.config import settings
 from app.core.permissions import (
     ROLE_PORTALS,
     Role,
@@ -33,3 +34,10 @@ def test_execution_and_registry_workspace_kinds_are_registered() -> None:
     assert WorkspaceKind.execution_action.value == "execution_action"
     assert WorkspaceKind.registry_record.value == "registry_record"
     assert WorkspaceKind.filing.value == "filing"
+
+
+def test_judicial_office_roles_are_not_public_self_signup_roles() -> None:
+    # Judicial office accounts must be provisioned by an authorized platform
+    # administrator and assigned to a court; they are not public signup choices.
+    assert Role.EXECUTION_JUDGE not in settings.signup_roles
+    assert Role.COURT_CLERK not in settings.signup_roles
