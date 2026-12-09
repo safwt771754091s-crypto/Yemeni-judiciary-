@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" role="img" aria-labelledby="t d">
+<title id="t">مبنى قضائي يمني بأسلوب معماري عربي</title><desc id="d">رسم توضيحي لمبنى قضائي بقباب وأقواس أمام جبال اليمن مع ميزان العدالة.</desc>
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#dceaf5"/><stop offset="1" stop-color="#f7f2e8"/></linearGradient>
+ <linearGradient id="stone" x2="0" y2="1"><stop stop-color="#f2dfbd"/><stop offset="1" stop-color="#c6a77b"/></linearGradient>
+ <linearGradient id="navy" x2="1" y2="1"><stop stop-color="#123a67"/><stop offset="1" stop-color="#071d38"/></linearGradient>
+ <linearGradient id="gold" x2="1"><stop stop-color="#f1d28b"/><stop offset="1" stop-color="#b9852d"/></linearGradient>
+ <filter id="shadow"><feGaussianBlur stdDeviation="18"/></filter>
+</defs>
+<rect width="1600" height="900" fill="url(#sky)"/>
+<circle cx="1320" cy="170" r="92" fill="#fff4d8" opacity=".8"/>
+<path d="M0 590 180 420 310 520 480 350 650 520 820 390 1000 550 1190 410 1380 540 1600 390V900H0Z" fill="#9eb4c3" opacity=".45"/>
+<path d="M0 680 200 520 350 610 520 470 710 620 920 480 1120 630 1320 500 1600 660V900H0Z" fill="#718fa3" opacity=".35"/>
+<ellipse cx="780" cy="790" rx="700" ry="65" fill="#0c2947" opacity=".18" filter="url(#shadow)"/>
+<!-- courthouse wings -->
+<path d="M130 750V420L300 300 470 420V750Z" fill="url(#stone)" stroke="#a9885f" stroke-width="8"/>
+<path d="M95 425 300 270 505 425Z" fill="#d2b48b" stroke="#9f8058" stroke-width="8"/>
+<path d="M500 750V370H1320V750Z" fill="url(#stone)" stroke="#a9885f" stroke-width="8"/>
+<path d="M455 380 910 210 1365 380Z" fill="#d8bd96" stroke="#a9885f" stroke-width="8"/>
+<path d="M620 375V300Q910 95 1200 300V375Z" fill="#c6a77b" stroke="#9f8058" stroke-width="8"/>
+<path d="M735 300Q910 155 1085 300" fill="none" stroke="#f4e4c7" stroke-width="12"/>
+<!-- columns -->
+<g fill="#f7e9d1" stroke="#a9885f" stroke-width="6">
+ <path d="M560 430h55v290h-55zM680 430h55v290h-55zM800 430h55v290h-55zM920 430h55v290h-55zM1040 430h55v290h-55zM1160 430h55v290h-55z"/>
+ <path d="M548 420h80v20h-80zM668 420h80v20h-80zM788 420h80v20h-80zM908 420h80v20h-80zM1028 420h80v20h-80zM1148 420h80v20h-80z"/>
+</g>
+<!-- arches and windows -->
+<g fill="#173d5d" stroke="#f7e9d1" stroke-width="12">
+ <path d="M175 720V535a62 62 0 0 1 124 0v185z"/><path d="M305 720V535a62 62 0 0 1 124 0v185z"/>
+ <path d="M570 700V560a58 58 0 0 1 116 0v140z"/><path d="M700 700V560a58 58 0 0 1 116 0v140z"/>
+ <path d="M830 700V560a58 58 0 0 1 116 0v140z"/><path d="M960 700V560a58 58 0 0 1 116 0v140z"/>
+ <path d="M1090 700V560a58 58 0 0 1 116 0v140z"/>
+</g>
+<path d="M0 750H1600V900H0Z" fill="url(#navy)"/>
+<path d="M0 750H1600" stroke="url(#gold)" stroke-width="10"/>
+<path d="M0 815Q400 780 800 820T1600 810" fill="none" stroke="#d7b46b" stroke-width="3" opacity=".6"/>
+<!-- justice scales silhouette -->
+<g transform="translate(1370 320)" stroke="#b88937" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" fill="none">
+ <path d="M0 0V345M-100 55H100M0 0 0 -28M-75 55-125 165M-75 55-25 165M75 55 25 165M75 55 125 165"/>
+ <path d="M-155 165Q-75 225 5 165M-5 165Q75 225 155 165" fill="#e5c37d" fill-opacity=".18"/>
+ <path d="M-65 345H65M-35 325H35"/>
+ <circle cx="0" cy="-28" r="18" fill="#d7b46b"/>
+</g>
+</svg>
