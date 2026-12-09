@@ -24,8 +24,10 @@ KIND_PERMISSIONS: dict[str, str] = {
     "session": "sessions.manage", "memo": "memos.review",
     "contract": "contracts.draft", "investigation": "prosecution.manage",
     "charge": "prosecution.manage", "note": "research.read",
+    "execution_file": "execution.manage", "execution_action": "execution.manage",
+    "registry_record": "registry.manage", "filing": "registry.manage",
 }
-SHARED_KINDS: frozenset[str] = frozenset({"session", "memo", "investigation", "charge"})
+SHARED_KINDS: frozenset[str] = frozenset({"session", "memo", "investigation", "charge", "execution_file", "execution_action", "registry_record", "filing"})
 
 
 class WorkspaceService:
