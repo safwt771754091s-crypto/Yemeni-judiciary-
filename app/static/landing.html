@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0b1219">
+<meta name="theme-color" content="#082342">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/ui/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/ui/icons/icon-192.png">
-<meta name="description" content="منصة ذكاء اصطناعي قانوني للجمهورية اليمنية: استرجاع النصوص القانونية (RAG)، توليد مسودات الأحكام، مساعد قانوني ذكي، ونسخ احتياطي كامل.">
-<title>منصة الذكاء الاصطناعي القانوني — الجمهورية اليمنية</title>
+<meta name="description" content="منصة القاضي اليمني: بوابات قضائية متخصصة، وإدارة رقمية للقضايا والجلسات والتنفيذ، مع أدوات بحث ومساندة قانونية.">
+<title>منصة القاضي اليمني — المنظومة القضائية الرقمية</title>
 <style>
   :root{
-    --bg:#080d13; --bg2:#0b1219; --panel:#111a24; --panel2:#16212d; --line:#24313f;
-    --ink:#eaf1f8; --muted:#8fa3b8; --gold:#c8a24a; --gold2:#e6c877;
-    --ok:#7fd8a3; --info:#8fc4e8;
+    --bg:#f4f7fb; --bg2:#eaf0f6; --panel:#ffffff; --panel2:#f2f6fa; --line:#d8e2ec;
+    --ink:#142b45; --muted:#586f85; --gold:#bd8730; --gold2:#d5a84e;
+    --ok:#16785b; --info:#28689c;
   }
   *{box-sizing:border-box}
   html{scroll-behavior:smooth}
@@ -191,13 +191,79 @@
   .cbox a{font-size:15.5px;color:var(--ink);display:inline-block;direction:ltr;word-break:break-all}
   .cbox a:hover{color:var(--gold2);text-decoration:none}
   .cbox .note{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+
+  /* -- refreshed national judiciary identity ----------------------------- */
+  .nav{background:rgba(8,35,66,.96);border-bottom:2px solid #d5a84e}
+  .nav .brand{color:#f0d99f}
+  .nav .lnk{color:#d8e4ef}
+  .nav .lnk:hover{color:#fff}
+  .hero{background:
+    linear-gradient(90deg,rgba(7,27,52,.96) 0%,rgba(7,27,52,.86) 47%,rgba(7,27,52,.30) 100%),
+    url('/ui/images/justice-courthouse.svg') center/cover no-repeat;
+    border-bottom:5px solid #c7953c}
+  .hero .wrap{position:relative;z-index:1}
+  .hero .kicker{background:rgba(8,35,66,.72);border-color:rgba(231,199,119,.55);color:#f3d995}
+  .hero h1{color:#fff;text-shadow:0 2px 18px rgba(0,0,0,.22)}
+  .hero h1 em{color:#f0cd7d}
+  .hero p.lead{color:#e3edf5}
+  .hero .mini{color:#e2ebf3}
+  .hero .mini b{color:#8ce0bf}
+  .hero .stats .stat{background:rgba(255,255,255,.94);border-color:#e2e8ef;color:#173552;box-shadow:0 8px 24px rgba(5,25,48,.15)}
+  .hero .stats .stat b{color:#a87322}
+  .btn.gold,.sbox button{background:linear-gradient(135deg,#e4bd69,#bd8730);color:#172b40}
+  .btn.line{border-color:rgba(255,255,255,.42);color:#fff;background:rgba(7,27,52,.28)}
+  .btn.line:hover{border-color:#f0d28a;background:rgba(7,27,52,.55)}
+  section{background:var(--bg)}
+  section#search,section#how,section#android,section#contact{background:var(--bg2)!important}
+  .search,.mock{background:#fff;border-color:#d6e0ea;box-shadow:0 14px 40px rgba(20,43,69,.07)}
+  .search .head h2,.eyebrow{color:#9a6a1f}
+  .sbox input{background:#fff;border-color:#cbd8e5;color:#142b45}
+  .hint,.sub{color:#5d7185}
+  .art{background:#fff;border-color:#d9e2eb}
+  .art p{color:#263f58}
+  .art .num{background:#f5eddd;border-color:#e4d0a5;color:#8d601a}
+  .art .law{color:#183653}
+  .mock .bar{background:#102b49;border-color:#244768}
+  .mock .bar i{background:#d7b66d}
+  .mock .bub.u{background:#f1f5f9;border-color:#d9e2eb;color:#1c3854}
+  .mock .bub.a{background:#f7f4ec;border-color:#e4d7bd;border-inline-start-color:#bd8730;color:#233c54}
+  .mock .cite{background:#fff;border-color:#e2d2ad;color:#8c641f}
+  .card,.pt,.cbox{background:#fff;border-color:#d9e2eb;box-shadow:0 8px 24px rgba(20,43,69,.045)}
+  .card h3,.pt b,.cbox b{color:#173b5d}
+  .card .ic{background:#edf3f8;color:#a97725}
+  .pt span{color:#60758a}
+  .android{background:linear-gradient(135deg,#0a2c50,#123f68);border-color:#275579}
+  .android h2{color:#f1d48e}
+  .android p,.android ol{color:#e1ebf4}
+  .phone{background:#071d34;border-color:#c49a50}
+  .phone .app{background:#102e4c;border-color:#315778}
+  .owner{background:#fff;border-color:#d7e1eb;box-shadow:0 10px 30px rgba(20,43,69,.06)}
+  .owner .who b{color:#173653}
+  .owner .avatar{background:linear-gradient(135deg,#e5c779,#b9832c);color:#102b49}
+  .cbox{background:#fff}
+  .cbox a{color:#173b5d}
+  .warn{background:#fff7e8;border-color:#e9d5aa;color:#74531c}
+  footer{background:#082342;border-top:3px solid #c7953c;color:#d7e3ee}
+  footer .warn{color:#74531c}
+  footer a{color:#f0d28a}
+  .scene-card{margin:0;overflow:hidden;border-radius:18px;border:1px solid #d7e1eb;background:#fff;box-shadow:0 16px 40px rgba(20,43,69,.10)}
+  .scene-card img{display:block;width:100%;height:auto;max-height:360px;object-fit:cover}
+  .scene-card figcaption{padding:13px 18px;color:#294660;font-size:13px}
+  .portals{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+  @media(max-width:760px){
+    .hero{padding:48px 0 40px;background-position:58% center}
+    .hero .stats{gap:8px}
+    .hero .stats .stat{padding:12px}
+    .scene-card img{max-height:230px}
+  }
+
 </style>
 </head>
 <body>
 
 <nav class="nav">
   <div class="in">
-    <div class="brand"><img src="/ui/icons/icon-192.png" alt=""><div>المنصة القانونية الذكية<small>الجمهورية اليمنية</small></div></div>
+    <div class="brand"><img src="/ui/icons/icon-192.png" alt=""><div>منصة القاضي اليمني<small>المنظومة القضائية الرقمية</small></div></div>
     <span class="sp"></span>
     <a class="lnk" href="#search">البحث في المواد</a>
     <a class="lnk" href="#features">المزايا</a>
@@ -301,17 +367,10 @@
           <li><h4>المسودة للمراجعة البشرية</h4><p>إخراج مسودة منظّمة تُعلَّم صراحةً بما يحتاج مراجعة، دون اختراع أي وقائع أو سند.</p></li>
         </ol>
       </div>
-      <div class="mock">
-        <div class="bar"><i></i><i></i><i></i></div>
-        <div class="bd">
-          <div class="bub u">ما حقوق العامل عند الفصل التعسفي في القانون اليمني؟</div>
-          <div class="bub a">
-            يقرر قانون العمل اليمني حماية العامل من الإنهاء دون سبب مشروع، ويستحق عند ثبوت الفصل التعسفي
-            تعويضاً ومستحقاته كاملة…
-            <div><span class="cite">المادة (…)</span><span class="cite">قانون العمل اليمني</span><span class="cite">✓ مسندة</span></div>
-          </div>
-        </div>
-      </div>
+      <figure class="scene-card">
+        <img src="/ui/images/justice-scales.svg" alt="ميزان العدالة والكتب القانونية — رسم توضيحي للمنصة" loading="lazy">
+        <figcaption>المرجعية القانونية والعدالة المتوازنة — أدوات رقمية مساندة تبقي القرار النهائي بيد القاضي المختص.</figcaption>
+      </figure>
     </div>
   </div>
 </section>
@@ -320,13 +379,15 @@
   <div class="wrap">
     <div class="eyebrow">البوابات المتخصصة</div>
     <h2 class="t">بوابة لكل فاعل في المنظومة القضائية</h2>
-    <p class="sub">صلاحيات دقيقة لكل دور: القاضي يصوغ ويعتمد، المحامي يصوغ العقود والدفوع، النيابة تدير التحقيق والاتهام، والباحث يبحث في السوابق والمواد.</p>
+    <p class="sub">بوابات مستقلة بصلاحيات محددة للقاضي، وقاضي التنفيذ، وأمين سر المحكمة، والمحامي، والنيابة، والباحث، والجمهور؛ مع مراعاة اختصاص كل جهة.</p>
     <div class="portals">
-      <a class="pt" href="/ui/judge.html"><div class="e">⚖️</div><b>القاضي</b><span>جلسات ومذكرات</span></a>
-      <a class="pt" href="/ui/lawyer.html"><div class="e">👔</div><b>المحامي</b><span>عقود ودفوع</span></a>
-      <a class="pt" href="/ui/prosecution.html"><div class="e">🏛️</div><b>النيابة</b><span>تحقيق واتهام</span></a>
-      <a class="pt" href="/ui/researcher.html"><div class="e">📚</div><b>الباحث</b><span>سوابق وملاحظات</span></a>
-      <a class="pt" href="/ui/workspace.html"><div class="e">🤖</div><b>مساحة العمل</b><span>المساعد الذكي</span></a>
+      <a class="pt" href="/ui/judge.html"><div class="e">⚖️</div><b>القاضي</b><span>إدارة القضايا والجلسات</span></a>
+      <a class="pt" href="/ui/execution.html"><div class="e">⚒️</div><b>قاضي التنفيذ</b><span>متابعة تنفيذ الأحكام</span></a>
+      <a class="pt" href="/ui/clerk.html"><div class="e">🗃️</div><b>أمين سر المحكمة</b><span>الجلسات والملفات والوارد</span></a>
+      <a class="pt" href="/ui/lawyer.html"><div class="e">👔</div><b>المحامي</b><span>العقود والدفوع</span></a>
+      <a class="pt" href="/ui/prosecution.html"><div class="e">🏛️</div><b>النيابة</b><span>التحقيق والاتهام</span></a>
+      <a class="pt" href="/ui/researcher.html"><div class="e">📚</div><b>الباحث</b><span>المراجع القانونية</span></a>
+      <a class="pt" href="/ui/workspace.html"><div class="e">🤖</div><b>مساحة العمل</b><span>المساعد القانوني</span></a>
     </div>
   </div>
 </section>

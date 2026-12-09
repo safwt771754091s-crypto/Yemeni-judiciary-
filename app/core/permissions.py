@@ -31,6 +31,8 @@ class Role(str, Enum):
     LAWYER = "lawyer"
     PROSECUTOR = "prosecutor"
     RESEARCHER = "researcher"
+    EXECUTION_JUDGE = "execution_judge"
+    COURT_CLERK = "court_clerk"
 
 
 ROLE_LABELS_AR: dict[Role, str] = {
@@ -43,6 +45,8 @@ ROLE_LABELS_AR: dict[Role, str] = {
     Role.LAWYER: "محامٍ",
     Role.PROSECUTOR: "عضو نيابة",
     Role.RESEARCHER: "باحث قانوني",
+    Role.EXECUTION_JUDGE: "قاضي تنفيذ",
+    Role.COURT_CLERK: "أمين سر المحكمة",
 }
 
 #: The five specialized portals and the landing page each role sees.
@@ -64,10 +68,12 @@ ROLE_PORTALS: dict[Role, dict[str, str]] = {
         "page": "/ui/researcher.html",
         "title_ar": "بوابة الباحث والطالب",
     },
+    Role.EXECUTION_JUDGE: {"portal": "execution", "page": "/ui/execution.html", "title_ar": "بوابة قاضي التنفيذ"},
+    Role.COURT_CLERK: {"portal": "registry", "page": "/ui/clerk.html", "title_ar": "بوابة أمين السر"},
 }
 
 #: The portal keys, in navigation order.
-PORTAL_KEYS: tuple[str, ...] = ("admin", "judge", "lawyer", "prosecution", "researcher")
+PORTAL_KEYS: tuple[str, ...] = ("admin", "judge", "lawyer", "prosecution", "researcher", "execution", "registry")
 
 #: Page-level access control (Harvey-style): every gated page maps to the single
 #: permission that unlocks it. The owner holds every permission, so the owner can
@@ -80,6 +86,8 @@ PAGE_PERMISSIONS: dict[str, str] = {
     "/ui/lawyer.html": "portal.lawyer",
     "/ui/prosecution.html": "portal.prosecution",
     "/ui/researcher.html": "portal.researcher",
+    "/ui/execution.html": "portal.execution",
+    "/ui/clerk.html": "portal.registry",
     "/ui/workspace.html": "portal.workspace",
     "/ui/assistant.html": "assistant.use",
     "/ui/intake.html": "cases.write",
@@ -92,6 +100,8 @@ PAGE_LABELS_AR: dict[str, str] = {
     "/ui/lawyer.html": "بوابة المحامي",
     "/ui/prosecution.html": "بوابة النيابة العامة",
     "/ui/researcher.html": "بوابة الباحث والطالب",
+    "/ui/execution.html": "بوابة قاضي التنفيذ",
+    "/ui/clerk.html": "بوابة أمين السر",
     "/ui/workspace.html": "مساحة العمل القانونية",
     "/ui/assistant.html": "المساعد القانوني الذكي",
     "/ui/intake.html": "استلام القضية وتفصيلها",
@@ -179,6 +189,10 @@ PERMISSIONS: frozenset[str] = frozenset(
         "defences.draft",          # صياغة الدفوع القانونية (المحامي)
         "prosecution.manage",      # محاضر التحقيق وقرارات الاتهام (النيابة)
         "research.read",           # البحث في السوابق والمواد الدستورية
+        "execution.manage",         # إدارة ملفات وإجراءات التنفيذ
+        "registry.manage",          # إدارة سجل المحكمة وملفات القيد والتبليغ
+        "portal.execution",
+        "portal.registry",
         # AI legal assistant (المساعد القانوني الذكي)
         "assistant.use",
         # Backup and restore (النسخة الاحتياطية)
@@ -347,6 +361,16 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             "portal.workspace",
         }
     ),
+    Role.EXECUTION_JUDGE: frozenset({
+        "sections.read", "laws.read", "articles.read", "cases.read", "cases.write",
+        "judgments.read", "execution.manage", "research.read", "assistant.use",
+        "portal.execution", "portal.workspace", "portal.researcher",
+    }),
+    Role.COURT_CLERK: frozenset({
+        "sections.read", "laws.read", "articles.read", "cases.read", "cases.write",
+        "judgments.read", "registry.manage", "sessions.manage", "assistant.use",
+        "portal.registry", "portal.workspace", "portal.researcher",
+    }),
 }
 
 

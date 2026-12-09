@@ -65,11 +65,12 @@ async def test_portal_me_reflects_role(client: httpx.AsyncClient, seeded_store) 
     assert {t["key"] for t in r_lawyer.json()["tools"]} >= {"contracts", "defences"}
 
 
-async def test_portal_catalogue_lists_five(client: httpx.AsyncClient) -> None:
+async def test_portal_catalogue_lists_all_specialized_portals(client: httpx.AsyncClient) -> None:
     response = await client.get("/api/v1/portals/catalogue")
     assert response.status_code == 200
     assert {p["portal"] for p in response.json()} == {
         "admin", "judge", "lawyer", "prosecution", "researcher",
+        "execution", "registry",
     }
 
 

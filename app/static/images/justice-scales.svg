@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" role="img" aria-labelledby="t d">
+<title id="t">ميزان العدالة والكتب القانونية</title><desc id="d">رسم توضيحي لميزان العدالة وكتب قانونية بألوان كحلية وذهبية.</desc>
+<defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#eaf1f6"/><stop offset="1" stop-color="#f8f3e8"/></linearGradient><linearGradient id="book" x2="0" y2="1"><stop stop-color="#1c4770"/><stop offset="1" stop-color="#0b2440"/></linearGradient><linearGradient id="gold" x2="1"><stop stop-color="#f2d58f"/><stop offset="1" stop-color="#b7812e"/></linearGradient></defs>
+<rect width="900" height="600" rx="32" fill="url(#bg)"/>
+<circle cx="690" cy="150" r="95" fill="#fff" opacity=".75"/>
+<path d="M80 490H820" stroke="#c6a77b" stroke-width="8" stroke-linecap="round"/>
+<g transform="translate(440 70)" stroke="url(#gold)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" fill="none">
+ <path d="M0 40V390M-190 110H190M0 40 0 0M-150 110-230 280M-150 110-70 280M150 110 70 280M150 110 230 280"/>
+ <path d="M-275 280Q-150 365-25 280M25 280Q150 365 275 280" fill="#d5b36b" fill-opacity=".15"/>
+ <path d="M-85 390H85M-55 365H55"/>
+ <circle cx="0" cy="0" r="20" fill="#d7b46b"/>
+</g>
+<g transform="translate(95 365)">
+ <path d="M0 55Q120 10 250 55V170Q120 125 0 170Z" fill="url(#book)" stroke="#c99b4b" stroke-width="7"/>
+ <path d="M250 55Q380 10 500 55V170Q380 125 250 170Z" fill="#173d5f" stroke="#c99b4b" stroke-width="7"/>
+ <path d="M250 55V170" stroke="#f0d99d" stroke-width="7"/>
+ <path d="M38 80Q130 52 215 82M38 110Q130 82 215 112M285 82Q370 52 460 80M285 112Q370 82 460 110" stroke="#e8d09a" stroke-width="5" fill="none" opacity=".8"/>
+</g>
+</svg>

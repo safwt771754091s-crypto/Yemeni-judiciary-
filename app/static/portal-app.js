@@ -12,6 +12,8 @@
   const KIND_LABELS = {
     session: "جلسة", memo: "مذكرة", contract: "عقد",
     investigation: "محضر تحقيق", charge: "قرار اتهام", note: "ملاحظة بحث",
+    execution_file: "ملف تنفيذ", execution_action: "إجراء تنفيذي",
+    registry_record: "قيد المحكمة", filing: "وارد/صادر وتبليغ",
   };
   const DRAFT_LABELS = {
     contract: "عقد", defence: "مذكرة دفاع", charge: "قرار اتهام",
@@ -245,6 +247,8 @@
   const PERM_FOR_KIND = {
     session: "sessions.manage", memo: "memos.review", contract: "contracts.draft",
     investigation: "prosecution.manage", charge: "prosecution.manage", note: "research.read",
+    execution_file: "execution.manage", execution_action: "execution.manage",
+    registry_record: "registry.manage", filing: "registry.manage",
   };
 
   async function loadItems() {

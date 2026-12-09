@@ -60,6 +60,16 @@ PORTAL_TOOLS: dict[str, list[dict[str, str]]] = {
         {"key": "constitution", "title_ar": "المواد الدستورية", "permission": "research.read", "page": "/ui/researcher.html"},
         {"key": "assistant", "title_ar": "المساعد القانوني الذكي", "permission": "assistant.use", "page": "/ui/researcher.html"},
     ],
+    "execution": [
+        {"key": "execution-files", "title_ar": "ملفات التنفيذ", "permission": "execution.manage", "page": "/ui/execution.html"},
+        {"key": "execution-actions", "title_ar": "إجراءات التنفيذ ومتابعتها", "permission": "execution.manage", "page": "/ui/execution.html"},
+        {"key": "execution-law", "title_ar": "أحكام التنفيذ", "permission": "articles.read", "page": "/ui/execution.html"},
+    ],
+    "registry": [
+        {"key": "registry", "title_ar": "سجل القضايا والقيود", "permission": "registry.manage", "page": "/ui/clerk.html"},
+        {"key": "filings", "title_ar": "الوارد والصادر والتبليغات", "permission": "registry.manage", "page": "/ui/clerk.html"},
+        {"key": "sessions", "title_ar": "محاضر الجلسات", "permission": "sessions.manage", "page": "/ui/clerk.html"},
+    ],
 }
 
 
@@ -127,6 +137,8 @@ class PortalService:
             "lawyer": "بوابة المحامي",
             "prosecution": "بوابة النيابة العامة",
             "researcher": "بوابة الباحث والطالب",
+            "execution": "بوابة قاضي التنفيذ",
+            "registry": "بوابة أمين السر",
         }.get(portal, "بوابة")
 
     async def _corpus_summary(self) -> dict[str, Any]:
@@ -179,7 +191,7 @@ def role_catalogue() -> list[dict[str, Any]]:
 
 
 def portals_catalogue() -> list[dict[str, Any]]:
-    """The five portals and the roles that land on each."""
+    """The specialized portals and the roles that land on each."""
     result = []
     for key in PORTAL_KEYS:
         roles = [r.value for r, info in ROLE_PORTALS.items() if info["portal"] == key]

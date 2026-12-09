@@ -27,6 +27,10 @@ class WorkspaceKind(str, Enum):
     investigation = "investigation"  # محضر تحقيق (النيابة)
     charge = "charge"                # قرار اتهام (النيابة)
     note = "note"                    # ملاحظة بحث (الباحث)
+    execution_file = "execution_file"
+    execution_action = "execution_action"
+    registry_record = "registry_record"
+    filing = "filing"
 
 
 WORKSPACE_KIND_LABELS_AR: dict[str, str] = {
@@ -36,6 +40,10 @@ WORKSPACE_KIND_LABELS_AR: dict[str, str] = {
     "investigation": "محضر تحقيق",
     "charge": "قرار اتهام",
     "note": "ملاحظة بحث",
+    "execution_file": "ملف تنفيذ",
+    "execution_action": "إجراء تنفيذي",
+    "registry_record": "قيد المحكمة",
+    "filing": "وارد/صادر وتبليغ",
 }
 
 #: The workspace kind a portal owns (a portal may own several).
@@ -44,6 +52,8 @@ PORTAL_WORKSPACE_KINDS: dict[str, tuple[str, ...]] = {
     "lawyer": ("contract", "memo"),
     "prosecution": ("investigation", "charge"),
     "researcher": ("note",),
+    "execution": ("execution_file", "execution_action"),
+    "registry": ("registry_record", "filing", "session"),
 }
 
 

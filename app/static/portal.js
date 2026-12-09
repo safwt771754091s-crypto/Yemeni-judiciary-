@@ -151,6 +151,8 @@
       "/ui/lawyer.html": "portal.lawyer",
       "/ui/prosecution.html": "portal.prosecution",
       "/ui/researcher.html": "portal.researcher",
+      "/ui/execution.html": "portal.execution",
+      "/ui/clerk.html": "portal.registry",
       "/ui/workspace.html": "portal.workspace",
       "/ui/assistant.html": "assistant.use",
       "/ui/intake.html": "cases.write",
