@@ -93,8 +93,12 @@ class TestPdfOcrFallback:
         from app.services.document_extraction import extract_from_bytes
 
         status = ocr_status()
-        if not (status["enabled"] and status["available"]):
-            pytest.skip("Tesseract is not installed; run `apt-get install tesseract-ocr tesseract-ocr-ara`")
+        assert status["enabled"] and status["available"], (
+            "Tesseract is required for this test: install it with "
+            "`apt-get install tesseract-ocr tesseract-ocr-ara`. Skipping here would "
+            "let the OCR path regress unnoticed, which is the failure these tests exist "
+            "to catch."
+        )
 
         garbage = "········· ······· ·········· ········ " * 5
         result = extract_from_bytes("broken-layer.pdf", self._pdf(garbage, with_scan=True))
@@ -115,8 +119,12 @@ class TestPdfOcrFallback:
         from app.services.document_extraction import extract_from_bytes
 
         status = ocr_status()
-        if not (status["enabled"] and status["available"]):
-            pytest.skip("Tesseract is not installed; run `apt-get install tesseract-ocr tesseract-ocr-ara`")
+        assert status["enabled"] and status["available"], (
+            "Tesseract is required for this test: install it with "
+            "`apt-get install tesseract-ocr tesseract-ocr-ara`. Skipping here would "
+            "let the OCR path regress unnoticed, which is the failure these tests exist "
+            "to catch."
+        )
 
         data = self._pdf("", with_scan=True)
         with pytest.importorskip("pymupdf").open(stream=data, filetype="pdf") as doc:
@@ -139,8 +147,12 @@ class TestPdfOcrFallback:
         from app.services.document_extraction import extract_from_bytes
 
         status = ocr_status()
-        if not (status["enabled"] and status["available"]):
-            pytest.skip("Tesseract is not installed; run `apt-get install tesseract-ocr tesseract-ocr-ara`")
+        assert status["enabled"] and status["available"], (
+            "Tesseract is required for this test: install it with "
+            "`apt-get install tesseract-ocr tesseract-ocr-ara`. Skipping here would "
+            "let the OCR path regress unnoticed, which is the failure these tests exist "
+            "to catch."
+        )
 
         garbage = "." * 300
         result = extract_from_bytes("dots.pdf", self._pdf(garbage, with_scan=False))
