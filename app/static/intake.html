@@ -204,6 +204,7 @@
         <div id="reviewBox" class="warnbox hide"></div>
         <div id="crimBox" class="crimbox hide"></div>
         <div id="warnBox" class="warnbox hide"></div>
+        <div id="injBox" class="warnbox hide"></div>
       </div>
 
       <div class="tabs">
@@ -394,7 +395,7 @@ async function run(withJudgment){
 
 /* ---------- render ---------- */
 function render(d){
-  const c = d.classification, det = d.details;
+  const c = d.classification, det = d.details, rt = d.routing;
   const statusMap = {"judgment_ready":["ok","مسودة الحكم جاهزة"],"structured":["gold","تم التفصيل والتصنيف"],
                      "needs_review":["warn","يحتاج مراجعة بشرية"],"extracted":["gold","تم الاستخراج"]};
   const [cls, lbl] = statusMap[d.status] || ["gold", d.status];
@@ -402,6 +403,8 @@ function render(d){
   $("metrics").innerHTML = `
     <div class="metric"><div class="k">الحالة</div><div class="v"><span class="pill ${cls}">${esc(lbl)}</span></div></div>
     <div class="metric"><div class="k">نوع الدعوى</div><div class="v">${esc(c.label_ar)}</div></div>
+    ${rt ? `<div class="metric"><div class="k">درجة التقاضي</div><div class="v">${esc(rt.court_level_label || "غير محددة")}</div></div>
+    <div class="metric"><div class="k">طبيعة الطلب</div><div class="v">${esc(rt.request_nature_label || "—")}</div></div>`:""}
     <div class="metric"><div class="k">ثقة التصنيف</div><div class="v">${(c.confidence*100).toFixed(0)}%</div></div>
     <div class="metric"><div class="k">المستندات</div><div class="v">${d.documents.length}</div></div>
     ${d.pipeline ? `<div class="metric"><div class="k">المواد المسترجعة</div><div class="v">${d.pipeline.retrieved_articles.length}</div></div>
@@ -429,6 +432,16 @@ function render(d){
       ws.map(x=>`<li>${esc(x)}</li>`).join("") + "</ul>";
     $("warnBox").classList.remove("hide");
   } else { $("warnBox").classList.add("hide"); }
+
+  // text inside the filing that addresses the system, not the court
+  const inj = det.embedded_instructions || [];
+  if(inj.length){
+    $("injBox").innerHTML = "🛑 <b>عبارات موجّهة إلى النظام عُزلت ولم تُعتمد:</b>" +
+      "<div style='margin-top:6px'>هذه الأسطر وردت داخل المستند ولا تُعدّ طلبات أو دفوعاً؛ " +
+      "لا يجوز أن تغيّر نتيجة التحليل.</div><ul style='margin:8px 0 0'>" +
+      inj.map(x=>`<li><code>${esc(x)}</code></li>`).join("") + "</ul>";
+    $("injBox").classList.remove("hide");
+  } else { $("injBox").classList.add("hide"); }
 
   // classification detail
   $("classInfo").innerHTML = `

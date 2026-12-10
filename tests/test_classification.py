@@ -39,6 +39,47 @@ class TestRouting:
             f"«{text[:40]}…» routed to {result.case_type}, expected {expected}"
         )
 
+
+class TestCommercialSupplyDisputes:
+    """A claim for the price of delivered goods is a commercial act.
+
+    The regression this guards: "تنفيذ" is the ordinary word for performing a
+    contract, so a supply claim that mentions it was routed to the enforcement
+    branch, and the commercial vocabulary did not carry enough weight to keep
+    the case in the commercial court.
+    """
+
+    SUPPLY_CLAIM = """المحكمة الابتدائية التجارية بأمانة العاصمة
+    الدعوى رقم 001/2026
+    المدعي: شركة النور لتجارة مواد البناء
+    المدعى عليه: مؤسسة البناء الحديث للمقاولات
+    الموضوع: مطالبة بمبلغ مالي ناشئة عن عقد توريد مواد بناء
+    الوقائع: بموجب عقد توريد مواد بناء سلّم المدعي المواد بموجب محاضر استلام،
+    ولم ينفذ المدعى عليه التزامه بدفع كامل الثمن. تنفيذ العقد واجب على الطرفين.
+    الطلبات: إلزام المدعى عليه بدفع مبلغ 9,000,000 ريال.
+    """
+
+    def test_supply_claim_is_commercial(self):
+        result = case_classifier.classify(self.SUPPLY_CLAIM)
+        assert result.case_type == "تجاري"
+
+    def test_supply_claim_is_not_an_enforcement_file(self):
+        result = case_classifier.classify(self.SUPPLY_CLAIM)
+        assert result.case_type != "تنفيذ"
+
+    def test_contract_performance_does_not_imply_enforcement(self):
+        """Bare "تنفيذ" is contract language, not an enforcement act."""
+        result = case_classifier.classify(
+            "لم ينفذ المدعى عليه التزامه التعاقدي، وتنفيذ العقد واجب على الطرفين."
+        )
+        assert result.case_type != "تنفيذ"
+
+    def test_a_real_enforcement_request_still_routes_to_enforcement(self):
+        result = case_classifier.classify(
+            "طلب تنفيذ حكم صادر بسند تنفيذي، وحجز أموال المدعى عليه وبيعها بالمزاد."
+        )
+        assert result.case_type == "تنفيذ"
+
     def test_criminal_signal_is_never_lost(self):
         """A civil-looking dispute that contains an offence stays criminal."""
         text = "أطلب إلزام المدعى عليه بالتعويض، وقد قام بالاعتداء علي بالضرب وإحداث عاهة."

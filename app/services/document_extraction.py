@@ -193,6 +193,30 @@ def extract_from_bytes(
 # --------------------------------------------------------------------------- #
 # PDF
 # --------------------------------------------------------------------------- #
+def _letter_count(text: str) -> int:
+    """Count characters that carry meaning, ignoring separators and punctuation."""
+    return sum(
+        1
+        for ch in text
+        if ch.isalpha() or ("\u0660" <= ch <= "\u0669") or ch.isdigit()
+    )
+
+
+def usable_text(text: str) -> bool:
+    """Whether a page's text layer carries real content worth keeping.
+
+    A length test alone is not enough. A PDF whose embedded font has no
+    Unicode map extracts as runs of separators ("······· ·······") or as a
+    string of replacement characters: it is long, and it is worthless. Such a
+    page must be OCR'd, which is the whole point of the per-page decision, so
+    the gate asks for *letters* rather than for characters.
+    """
+    if not text:
+        return False
+    # A scanned page that OCR'd to a few stray characters is not usable either.
+    return _letter_count(text) >= settings.pdf_text_min_chars
+
+
 def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
     try:
         import pymupdf
@@ -203,19 +227,29 @@ def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
     try:
         result.page_count = document.page_count
         ocr_pages: list[int] = []
+        unreadable_pages: list[int] = []
         for index in range(document.page_count):
             page = document.load_page(index)
             text = _clean_page_text(page.get_text("text") or "")
             method = "text"
-            if (
-                len(text) < settings.pdf_text_min_chars
-                and settings.ocr_enabled
-                and _tesseract_available()
-            ):
+            if not usable_text(text) and settings.ocr_enabled and _tesseract_available():
                 ocr_text = _ocr_pdf_page(page, pymupdf)
-                if len(ocr_text) > len(text):
+                if usable_text(ocr_text) or len(ocr_text) > len(text):
                     text, method = ocr_text, "ocr"
                     ocr_pages.append(index + 1)
+                elif _letter_count(text) > 0:
+                    # Thin but genuine: a short page keeps its layer. Flagging
+                    # it would hide real content behind a "could not read" note.
+                    pass
+                else:
+                    # No letters at all and OCR recovered nothing: the page is a
+                    # picture of marks. Keeping the layer would hand the
+                    # pipeline a run of dots and call it text, and the clerk
+                    # would never learn the page was not read.
+                    text, method = "", "unreadable"
+                    unreadable_pages.append(index + 1)
+            elif _letter_count(text) == 0:
+                unreadable_pages.append(index + 1)
             result.pages.append(ExtractedPage(number=index + 1, text=text, method=method))
         result.text = "\n\n".join(p.text for p in result.pages if p.text)
         if ocr_pages:
@@ -223,6 +257,12 @@ def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
                 "تم استخدام التعرّف الضوئي (OCR) على الصفحات: "
                 + "، ".join(str(n) for n in ocr_pages)
                 + ". النص المستخرج قد يحتمل أخطاءً في النقل؛ يُرجى مطابقته مع الأصل."
+            )
+        if unreadable_pages:
+            pages = "، ".join(str(n) for n in unreadable_pages)
+            result.warnings.append(
+                f"تعذّرت قراءة الصفحات: {pages}. لا نص صالح فيها ولم يُستخرج منها شيء "
+                "بالتعرّف الضوئي؛ يُرجى إعادة تصويرها بجودة أعلى أو إدخال نصها يدوياً."
             )
     finally:
         document.close()

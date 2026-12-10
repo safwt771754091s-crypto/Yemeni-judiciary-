@@ -30,8 +30,17 @@ jobs:
           pip install -r requirements.txt
           pip install -r requirements-dev.txt
 
+      - name: Install OCR runtime
+        # The scanner path is the one that cannot be verified by reading code.
+        # Without Tesseract and the Arabic pack these tests skip, and a broken
+        # OCR fallback would pass CI unnoticed. Same packages as the Dockerfile.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng fonts-noto-core
+
       - name: Lint
-        run: python -m ruff check app scripts tests
+        run: python -m ruff check app scripts tests tools
 
       - name: Offline search index is current
         # The offline search box ships app/static/legal-index.json and its

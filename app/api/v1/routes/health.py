@@ -10,6 +10,7 @@ from app.db.pool import database
 from app.db.vector_store import vector_store
 from app.llm.embeddings import embedding_provider
 from app.llm.provider import llm_provider
+from app.services.document_extraction import ocr_status
 
 router = APIRouter(tags=["health"])
 
@@ -57,5 +58,6 @@ async def readiness() -> dict:
             "vector_weight": settings.vector_weight,
             "keyword_weight": settings.keyword_weight,
         },
+        "ocr": ocr_status(),
         "n8n": {"enabled": settings.n8n_enabled},
     }

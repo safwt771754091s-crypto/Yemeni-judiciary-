@@ -75,6 +75,29 @@ class CaseDetailsOut(BaseModel):
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     fields_found: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
+    embedded_instructions: list[str] = Field(default_factory=list)
+
+
+class JudicialRoutingOut(BaseModel):
+    """The independent routing dimensions of a filing.
+
+    ``case_type`` decides which statutes apply; the remaining dimensions decide
+    where the file goes and what the clerk does next. They are reported
+    separately because one label cannot carry all of them: a commercial claim
+    for the price of delivered goods is still a commercial case when the filing
+    also asks to enforce an earlier ruling.
+    """
+
+    case_type: str
+    court_level: str = ""
+    court_level_label: str = ""
+    procedural_stage: str = ""
+    procedural_stage_label: str = ""
+    request_nature: str = "موضوع"
+    request_nature_label: str = ""
+    subject_matter: str | None = None
+    signals: dict[str, list[str]] = Field(default_factory=dict)
+    notes: list[str] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -120,6 +143,9 @@ class IntakeResponse(BaseModel):
     status: str = Field(description="extracted|structured|judgment_ready|needs_review")
     documents: list[ExtractedDocument] = Field(default_factory=list)
     classification: CaseClassificationOut
+    routing: JudicialRoutingOut | None = Field(
+        default=None, description="أبعاد التوجيه القضائي: الدرجة والمرحلة وطبيعة الطلب"
+    )
     details: CaseDetailsOut
     structured_case: dict[str, Any] = Field(
         default_factory=dict, description="الحقول التي ستُقدَّم إلى محرك الحكم"

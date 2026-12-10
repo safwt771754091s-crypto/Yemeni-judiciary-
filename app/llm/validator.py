@@ -100,6 +100,23 @@ def citation_floor() -> float:
     return round(settings.min_citation_score * scale, 4)
 
 
+def is_offline_output(result: Any) -> bool:
+    """True when a completion came from the deterministic offline reasoner.
+
+    ``FallbackLLMProvider`` stamps its own name onto the completion, so the
+    provider field alone cannot tell a fallback answer from a hosted one. The
+    model name is the reliable signal: the offline reasoner reports
+    ``mock-legal-reasoner`` and no hosted model uses that identifier.
+
+    This matters for honesty, not for plumbing. An offline draft is structurally
+    valid, but it contains no legal analysis; a caller that presents it as a
+    ready judgment misleads the judge reading it.
+    """
+    provider = str(getattr(result, "provider", "") or "")
+    model = str(getattr(result, "model", "") or "")
+    return provider == "mock" or model.startswith("mock")
+
+
 def validate_citations(
     citations: Iterable[dict[str, Any]],
     retrieved: list[dict[str, Any]],

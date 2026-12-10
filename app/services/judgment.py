@@ -24,6 +24,7 @@ from app.llm.prompts import build_commercial_block
 from app.llm.validator import (
     GroundingReport,
     citation_floor,
+    is_offline_output,
     strip_unverified_reasoning,
     validate_citations,
 )
@@ -56,6 +57,16 @@ class JudgmentService:
         warnings: list[str] = []
         if result.schema_error:
             warnings.append("مخرجات النموذج لم تطابق المخطط المتوقع وتم تصحيحها آلياً.")
+        if is_offline_output(result):
+            # The draft was produced by the deterministic offline reasoner, not
+            # by a legal model. It is structurally valid and useful for a demo,
+            # but presenting it as a ready judgment would tell a judge that a
+            # machine analysed the case when no analysis happened.
+            warnings.append(
+                "صدرت هذه المسودة من المحرك الاحتياطي دون نموذج لغوي (LLM). "
+                "النتيجة نموذج هيكلي لا تحليل قانوني؛ لا تُعتمد ولا تُعرض كمسودة جاهزة "
+                "قبل ضبط مزوّد النموذج في إعدادات الخدمة."
+            )
 
         draft = self._coerce_draft(draft_payload, case)
         # The financial summary is computed deterministically from the case file

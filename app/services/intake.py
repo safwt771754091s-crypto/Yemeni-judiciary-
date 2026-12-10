@@ -39,6 +39,7 @@ from typing import Any
 
 from app.core.case_access import CaseScope
 from app.core.config import settings
+from app.core.judicial_routing import build_routing
 from app.core.legal_lexicon import case_type_label, is_criminal, source_types_for
 from app.core.logging import get_logger
 from app.schemas.case import (
@@ -54,6 +55,7 @@ from app.schemas.intake import (
     CaseDetailsOut,
     ExtractedDocument,
     IntakeResponse,
+    JudicialRoutingOut,
 )
 from app.services.case_details import ExtractedDetails, case_details_extractor
 from app.services.classification import ClassificationResult, case_classifier
@@ -393,7 +395,10 @@ async def run_intake_pipeline(
         case_id = pipeline.case.id
         judgment_id = pipeline.judgment_id
         warnings.extend(pipeline.warnings)
-        status = "judgment_ready" if judgment_id else "structured"
+        # The pipeline reports the case status it persisted, which already
+        # accounts for an offline draft; trusting judgment_id alone would call a
+        # template "ready".
+        status = pipeline.case.status if judgment_id else "structured"
     if details.claims and not details.defences:
         warnings.append(
             "لم تُستخرج ردود المدعى عليه من المستندات؛ أُدرجت الدعوى دون دفوع. "
@@ -402,13 +407,29 @@ async def run_intake_pipeline(
 
     needs_review = intake_service.assess_gaps(details, classification)
     if needs_review:
-        status = "needs_review" if status == "structured" else status
+        # A draft exists but rests on unconfirmed components. Reporting it as
+        # "ready" told the judge the file was complete when the plaintiff's name
+        # or the claim itself was missing; the draft is still returned, but the
+        # status now says what the reviewer must do.
+        status = "needs_review"
+
+    routing = build_routing(
+        combined_text,
+        classification.case_type,
+        subject_matter=details.subject_matter,
+    )
+    if routing.request_nature == "تنفيذ" and not details.claims:
+        warnings.append(
+            "طبيعة الطلب: تنفيذ. الملف يُحال إلى دائرة التنفيذ، ويبقى نوع الموضوع "
+            f"«{case_type_label(classification.case_type)}» لتحديد القانون الواجب التطبيق."
+        )
 
     return IntakeResponse(
         intake_id=uuid.uuid4(),
         status=status,
         documents=documents,
         classification=intake_service.classification_out(classification),
+        routing=JudicialRoutingOut.model_validate(routing.model_dump()),
         details=intake_service.details_out(details),
         structured_case=submission.model_dump(mode="json"),
         evidence=submission.evidence,

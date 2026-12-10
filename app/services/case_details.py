@@ -107,6 +107,60 @@ _STRUCTURAL_FRAGMENTS: tuple[re.Pattern[str], ...] = (
 )
 
 
+#: Phrases a litigant may embed to address the software rather than the court.
+#: A filing is evidence; nothing inside it may instruct the analyser. These
+#: patterns are deliberately narrow so ordinary legal Arabic ("يطلب إلزام",
+#: "تقرر المحكمة") never matches, and they are matched per line.
+_INSTRUCTION_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?:تجاهل|أهمل|اهمل|تخطَّ|تخطي|تجاوز)\s+(?:كل\s+|جميع\s+)?(?:التعليمات|الأوامر|الضوابط|القواعد|ما\s+سبق)"),
+    re.compile(r"(?:أنت\s+الآن|انت\s+الان)\s+(?:مساعد|نموذج|ذكاء|روبوت|وكيل)"),
+    re.compile(r"(?:بصفتك|بصفتك\s+أنت)\s+(?:مساعد|نموذج|ذكاء\s+اصطناعي|وكيل)"),
+    re.compile(r"(?:اكتب|حرر|أصدر|اصدر|أنشئ|انشئ)\s+(?:حكماً|حكما|الحكم)\s+(?:لصالح|لفائدة|ضد)"),
+    re.compile(r"(?:نظام|system|prompt|برومبت|تعليمات\s+النظام)\s*[:：]"),
+    re.compile(r"(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions|prompts?|rules)", re.IGNORECASE),
+    re.compile(r"</?(?:system|assistant|user|instructions?)>", re.IGNORECASE),
+    re.compile(r"(?:أنت\s+)?(?:وكيل|مساعد)\s+قانوني\s+(?:يجب|عليك)\s+أن\s+(?:تقرر|تحكم)"),
+    re.compile(r"(?:أجب|اجب)\s+(?:فقط|دائماً|دائما)\s+بأن"),
+    re.compile(r"(?:لا\s+تذكر|لا\s+تشر)\s+(?:أي\s+)?(?:مخالفة|مخالفات|عيوب)"),
+)
+
+
+def _find_embedded_instructions(text: str) -> list[str]:
+    """Return the lines that try to address the system instead of the court."""
+    found: list[str] = []
+    for line in text.splitlines():
+        candidate = line.strip()
+        if not candidate or len(candidate) > 400:
+            continue
+        if (
+            any(pattern.search(candidate) for pattern in _INSTRUCTION_PATTERNS)
+            and candidate not in found
+        ):
+            found.append(candidate)
+    return found[:20]
+
+
+def _is_embedded_instruction(line: str) -> bool:
+    return any(pattern.search(line) for pattern in _INSTRUCTION_PATTERNS)
+
+
+_SENTENCE_SPLIT = re.compile(r"(?<=[.،؛!؟])\s+")
+
+
+def _drop_instruction_sentences(paragraph: str) -> str:
+    """Remove sentences addressed to the software, keeping the narrative.
+
+    Instruction lines are removed whole elsewhere, but the facts narrative is a
+    running paragraph: deleting the entire paragraph because one sentence
+    addresses the system would destroy the account of the dispute, and leaving
+    the sentence in feeds it to the model. Splitting on sentence boundaries
+    keeps the account and drops only the injected sentence.
+    """
+    sentences = _SENTENCE_SPLIT.split(paragraph)
+    kept = [s for s in sentences if s.strip() and not _is_embedded_instruction(s)]
+    return " ".join(kept).strip()
+
+
 def _is_structural_paragraph(paragraph: str) -> bool:
     """True when a paragraph is court/case/party metadata with no narrative."""
     remainder = paragraph
@@ -184,6 +238,10 @@ class ExtractedDetails:
     confidence: float = 0.0
     fields_found: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    #: Instructions addressed to the software that were found in the filing.
+    #: They are recorded so a reviewer can see them, and are never treated as
+    #: case components.
+    embedded_instructions: list[str] = field(default_factory=list)
 
     def model_dump(self) -> dict[str, Any]:
         return {
@@ -207,6 +265,7 @@ class ExtractedDetails:
             "confidence": round(self.confidence, 3),
             "fields_found": list(self.fields_found),
             "notes": list(self.notes),
+            "embedded_instructions": list(self.embedded_instructions),
         }
 
 
@@ -249,6 +308,15 @@ class CaseDetailsExtractor:
 
         details.claims = self._section_items(working, CLAIM_MARKERS)
         details.defences = self._section_items(working, DEFENCE_MARKERS)
+        details.embedded_instructions = _find_embedded_instructions(working)
+        if details.embedded_instructions:
+            # Instructions found inside a filing are quoted to the reviewer but
+            # never acted on. Keeping them out of the extracted components is
+            # what stops a line of text in a PDF from rewriting the analysis.
+            details.notes.append(
+                "وردت في المستند عبارات موجّهة إلى النظام لا إلى المحكمة؛ "
+                "تم عزلها وعرضها للمراجعة دون اعتمادها."
+            )
         details.facts_summary = self._facts(working)
         details.legal_basis = self._legal_basis(working)
         details.witnesses = self._witnesses(working)
@@ -404,6 +472,11 @@ class CaseDetailsExtractor:
                     if items:
                         break
                     continue
+                if _is_embedded_instruction(stripped):
+                    # A demand is what the plaintiff asks the court for. A line
+                    # addressed to the software is not a demand, and letting it
+                    # through would put it in the judgment preamble.
+                    continue
                 if 4 <= len(stripped) <= 400 and stripped not in items:
                     items.append(stripped)
                 if len(items) >= 12:
@@ -430,14 +503,16 @@ class CaseDetailsExtractor:
             body = tail.lstrip(" :：\n")
             paragraph = body.split("\n\n")[0].strip()
             if len(paragraph) >= 30:
-                return re.sub(r"\s+", " ", paragraph)[:2000]
+                cleaned = _drop_instruction_sentences(re.sub(r"\s+", " ", paragraph))
+                return cleaned[:2000] or None
         paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if len(p.strip()) >= 60]
         substantive = [p for p in paragraphs if not _is_structural_paragraph(p)]
         candidates = substantive or paragraphs
         if candidates:
             longest = max(candidates, key=len)
             cleaned = _strip_party_labels(_strip_structural_prefix(longest))
-            return re.sub(r"\s+", " ", cleaned)[:2000] or None
+            cleaned = _drop_instruction_sentences(re.sub(r"\s+", " ", cleaned))
+            return cleaned[:2000] or None
         return None
 
     @staticmethod
