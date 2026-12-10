@@ -66,7 +66,7 @@ class TestReadinessStatus:
         assert response.status_code == 201, response.text
         body = response.json()
         assert body["needs_human_review"], "the gaps must be listed"
-        assert body["status"] == "needs_review"
+        assert body["status"] == "under_review"
         assert body["status"] != "judgment_ready"
 
     async def test_complete_file_can_reach_ready(self, client):

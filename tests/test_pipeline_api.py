@@ -246,7 +246,7 @@ async def test_case_and_judgment_retrieval_endpoints(
     # The test suite runs against the offline reasoner, which produces a
     # structurally valid draft but no legal analysis. Such a draft must not
     # mark the case ready: the status has to tell a reviewer to look at it.
-    assert case.json()["status"] == "needs_review"
+    assert case.json()["status"] == "under_review"
 
     judgments = await client.get(
         f"/api/v1/cases/{case_id}/judgments", headers=auth_headers

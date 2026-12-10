@@ -397,7 +397,7 @@ async function run(withJudgment){
 function render(d){
   const c = d.classification, det = d.details, rt = d.routing;
   const statusMap = {"judgment_ready":["ok","مسودة الحكم جاهزة"],"structured":["gold","تم التفصيل والتصنيف"],
-                     "needs_review":["warn","يحتاج مراجعة بشرية"],"extracted":["gold","تم الاستخراج"]};
+                     "under_review":["warn","يحتاج مراجعة بشرية"],"extracted":["gold","تم الاستخراج"]};
   const [cls, lbl] = statusMap[d.status] || ["gold", d.status];
 
   $("metrics").innerHTML = `
