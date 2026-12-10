@@ -83,7 +83,7 @@
         </div>
         <div class="card" id="assistantCard">
           <h2>المساعد القانوني الذكي</h2>
-          <div class="grid" style="grid-template-columns:280px 1fr;align-items:start">
+          <div class="grid assistant-layout">
             <div class="chat-side">
               <button class="ghost sm" id="newConvBtn" style="width:100%;margin-bottom:10px">+ محادثة جديدة</button>
               <div id="convList" class="muted">جارٍ التحميل…</div>
@@ -195,8 +195,12 @@
 
   function renderHeader() {
     const badge = document.getElementById("roleBadge");
-    badge.textContent = (USER.full_name ? USER.full_name + " · " : "") +
-      (USER.role_label_ar || USER.role);
+    const role = USER.role_label_ar || USER.role;
+    // The owner's configured full name is the same string as the owner role
+    // label, so concatenating both printed "مالك المنصة · مالك المنصة".
+    badge.textContent = USER.full_name && USER.full_name !== role
+      ? USER.full_name + " · " + role
+      : role;
     document.getElementById("userChip").textContent = "@" + USER.username;
   }
 
@@ -270,7 +274,7 @@
             <button class="danger sm" data-act="del" data-id="${item.id}">حذف</button>
           </td>
         </tr>`).join("");
-      list.innerHTML = `<table><thead><tr><th>العنوان</th><th>الحالة</th><th>الموعد</th><th>إجراء</th></tr></thead><tbody>${rows}</tbody></table>`;
+      list.innerHTML = `<div class="table-wrap"><table><thead><tr><th>العنوان</th><th>الحالة</th><th>الموعد</th><th>إجراء</th></tr></thead><tbody>${rows}</tbody></table></div>`;
       list.querySelectorAll("[data-act]").forEach((btn) => {
         btn.onclick = () => itemAction(btn.dataset.act, btn.dataset.id);
       });
@@ -477,8 +481,8 @@
         <p class="muted">البيئة: ${P.esc(overview.app_env)} · قاعدة البيانات: ${overview.database ? "متصلة" : "محلية"} ·
           مزوّد النموذج: ${P.esc(overview.llm_provider)} · التضمين: ${P.esc(overview.embedding_provider)}</p>
         <h3>أحدث الأحداث</h3>
-        <table><thead><tr><th>الكيان</th><th>الإجراء</th><th>المنفّذ</th><th>الوقت</th></tr></thead>
-        <tbody>${auditRows || '<tr><td colspan="4" class="muted">لا أحداث.</td></tr>'}</tbody></table>`;
+        <div class="table-wrap"><table><thead><tr><th>الكيان</th><th>الإجراء</th><th>المنفّذ</th><th>الوقت</th></tr></thead>
+        <tbody>${auditRows || '<tr><td colspan="4" class="muted">لا أحداث.</td></tr>'}</tbody></table></div>`;
     } catch (e) {
       body.innerHTML = `<div class="muted">${P.esc(e.message)}</div>`;
     }

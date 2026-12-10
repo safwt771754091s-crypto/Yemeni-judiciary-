@@ -44,6 +44,8 @@
   .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
   .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
   @media(max-width:900px){.row,.row3{grid-template-columns:1fr}}
+  /* 16px stops iOS Safari from zooming the page when a field is focused. */
+  @media(max-width:820px){input,textarea,select{font-size:16px}}
   /* drop zone */
   .drop{border:2px dashed var(--line);border-radius:12px;padding:34px 20px;text-align:center;
     background:var(--panel2);cursor:pointer;transition:.15s}
