@@ -95,3 +95,18 @@ async def test_unreadable_scan_blames_the_scan(client, monkeypatch):
     assert response.status_code == 422, response.text
     message = response.json()["error"]["message"]
     assert "إعادة تصويرها" in message
+
+
+async def test_disabled_ocr_is_not_blamed_on_the_scan(client, monkeypatch):
+    """With OCR switched off, the message must not claim OCR was tried."""
+    monkeypatch.setattr(intake_route.settings, "ocr_enabled", False)
+    response = await client.post(
+        "/api/v1/cases/intake",
+        headers=await _auth_headers(client),
+        files={"files": ("scan.pdf", _scanned_pdf(), "application/pdf")},
+        data={"generate_judgment": "false"},
+    )
+    assert response.status_code == 422, response.text
+    message = response.json()["error"]["message"]
+    assert "معطّل" in message
+    assert "إعادة تصويرها" not in message

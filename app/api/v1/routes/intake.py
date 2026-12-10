@@ -127,7 +127,13 @@ async def submit_intake(
         # enabled, when the engine is simply absent from the runtime; that
         # sends them to re-scan a file that no scan can fix.
         ocr = ocr_status()
-        if settings.ocr_enabled and not ocr.get("available"):
+        if not settings.ocr_enabled:
+            raise ValidationError(
+                "تعذّر استخراج أي نص من الملفات، والتعرّف الضوئي (OCR) معطّل في "
+                "إعدادات الخادم. أرسل نص القضية في حقل text، أو ارفع ملفاً يحتوي "
+                "نصاً قابلاً للتحديد."
+            )
+        if not ocr.get("available"):
             raise ValidationError(
                 "تعذّر قراءة الملفات لأن محرّك التعرّف الضوئي (OCR) غير متاح على "
                 "الخادم الحالي، وهذه الملفات لا تحتوي طبقة نص. أرسل نص القضية في "
