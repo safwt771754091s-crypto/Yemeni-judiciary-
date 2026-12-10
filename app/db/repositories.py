@@ -19,6 +19,7 @@ from app.core.case_access import (
     CaseScope,
     unrestricted_scope,
 )
+from app.core.case_status import CASE_STATUSES
 from app.core.config import settings
 from app.core.errors import ForbiddenError, ValidationError
 from app.core.logging import get_logger
@@ -300,6 +301,13 @@ class CaseRepository:
     ) -> dict[str, Any] | None:
         if scope is not None and await self.get_case(case_id, scope=scope) is None:
             return None
+        # Reject a status the database enum does not define. The in-memory store
+        # would otherwise accept it and the failure would surface only in
+        # production, on the persistent path, as a 500.
+        if status not in CASE_STATUSES:
+            raise ValidationError(
+                f"حالة غير معروفة «{status}»؛ القيم المقبولة: {', '.join(sorted(CASE_STATUSES))}"
+            )
         if self.persistent:
             row = await database.fetchrow(
                 "update cases set status = $2::case_status where id = $1 returning *",

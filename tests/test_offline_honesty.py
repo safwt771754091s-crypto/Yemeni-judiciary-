@@ -5,7 +5,7 @@ that read the file, or the deterministic offline reasoner that fills a schema
 from the retrieved text. The second is useful for development and for demos,
 but it performs no legal analysis. Marking such a case "judgment_ready" tells a
 judge that the work is done when it is not, so the status must degrade to
-"needs_review" and the warning must say why.
+"under_review" and the warning must say why.
 
 These tests run the real submit path against the offline reasoner that the test
 environment uses.
@@ -75,7 +75,7 @@ async def test_offline_draft_does_not_mark_the_case_ready(
     body = response.json()
 
     assert body["judgment_id"], "the draft is still produced and stored"
-    assert body["case"]["status"] == "needs_review"
+    assert body["case"]["status"] == "under_review"
     assert body["model"].startswith("mock")
 
     explained = any("المحرك الاحتياطي" in warning for warning in body["warnings"])

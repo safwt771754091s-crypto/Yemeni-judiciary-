@@ -177,7 +177,7 @@ class TestIntakeApi:
         )
         assert r.status_code == 201, r.text
         body = r.json()
-        assert body["status"] in ("judgment_ready", "needs_review")
+        assert body["status"] in ("judgment_ready", "under_review")
         assert body["classification"]["case_type"] == "أسري"
         assert body["details"]["plaintiff_name"] == "فاطمة علي"
         assert body["pipeline"] is not None

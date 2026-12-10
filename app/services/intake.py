@@ -38,6 +38,7 @@ import uuid
 from typing import Any
 
 from app.core.case_access import CaseScope
+from app.core.case_status import CASE_STATUS_UNDER_REVIEW
 from app.core.config import settings
 from app.core.judicial_routing import build_routing
 from app.core.legal_lexicon import case_type_label, is_criminal, source_types_for
@@ -410,8 +411,11 @@ async def run_intake_pipeline(
         # A draft exists but rests on unconfirmed components. Reporting it as
         # "ready" told the judge the file was complete when the plaintiff's name
         # or the claim itself was missing; the draft is still returned, but the
-        # status now says what the reviewer must do.
-        status = "needs_review"
+        # status now says what the reviewer must do. This is the persisted
+        # `case_status` value, not a response-only label: Postgres rejects a
+        # value outside the enum, and the in-memory store does not, so the two
+        # stores must be given the same literal.
+        status = CASE_STATUS_UNDER_REVIEW
 
     routing = build_routing(
         combined_text,
