@@ -101,12 +101,17 @@ def ocr_status() -> dict[str, object]:
         version = str(pytesseract.get_tesseract_version())
         languages = sorted(pytesseract.get_languages(config="") or [])
     except Exception as exc:
+        remote_available = _remote_ocr_configured()
         return {
             "enabled": True,
-            "available": False,
-            "remote_configured": _remote_ocr_configured(),
-            "provider": "remote" if _remote_ocr_configured() else None,
-            "error": str(exc),
+            # The remote provider is a valid OCR engine even when this runtime
+            # has no local Tesseract binary. Readiness must reflect the actual
+            # extraction fallback, not only the optional local installation.
+            "available": remote_available,
+            "local_available": False,
+            "remote_configured": remote_available,
+            "provider": "remote" if remote_available else None,
+            "error": None if remote_available else str(exc),
             "languages": [],
         }
     wanted = [lang.strip() for lang in settings.ocr_languages.split("+") if lang.strip()]
