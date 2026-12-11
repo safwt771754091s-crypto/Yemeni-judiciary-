@@ -132,6 +132,12 @@ class Settings(BaseSettings):
     ocr_languages: str = "ara+eng"
     ocr_dpi: int = 300
     ocr_psm: int = 6
+    # Optional server-to-server OCR provider. The API key is read only by this backend.
+    ocr_service_url: str | None = None
+    ocr_service_api_key: str | None = None
+    ocr_service_tenant_id: str = "judiciary"
+    ocr_service_timeout_seconds: float = 90.0
+    ocr_service_min_confidence: float = 0.60
     # A PDF page whose embedded text layer yields fewer characters than this is
     # re-read with OCR (typical of scanned filings).
     pdf_text_min_chars: int = 80
@@ -233,6 +239,8 @@ class Settings(BaseSettings):
 
     @field_validator(
         "llm_api_key",
+        "ocr_service_url",
+        "ocr_service_api_key",
         "n8n_hmac_secret",
         "owner_email",
         "app_base_url",
