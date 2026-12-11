@@ -39,6 +39,19 @@ router = APIRouter(prefix="/cases", tags=["intake"])
 logger = get_logger(__name__)
 
 
+def _gate_judgment_on_ocr(
+    documents: list[Any], requested: bool, warnings: list[str]
+) -> bool:
+    """Require a human to verify OCR transcriptions before drafting a judgment."""
+    if requested and any(getattr(document, "used_ocr", False) for document in documents):
+        warnings.append(
+            "تحتوي المرفقات على نص مستخرج بالتعرّف الضوئي (OCR). أُوقفت صياغة "
+            "مسودة الحكم تلقائياً حتى يراجع الموظف المختص النص ويطابقه مع الأصول."
+        )
+        return False
+    return requested
+
+
 @router.post(
     "/intake",
     response_model=IntakeResponse,
@@ -113,6 +126,12 @@ async def submit_intake(
     documents, doc_warnings = intake_service.read_documents(payloads)
     warnings.extend(doc_warnings)
 
+    # OCR text is a transcription aid, not an authoritative court record.
+    # Never let OCR-derived text trigger unattended judgment generation.
+    generate_judgment = _gate_judgment_on_ocr(
+        documents, generate_judgment, warnings
+    )
+
     # 2. combine + structure ----------------------------------------------
     # The combined text is built before the per-document full text is dropped:
     # the response keeps only a preview by default to stay small, but the
@@ -133,7 +152,7 @@ async def submit_intake(
                 "إعدادات الخادم. أرسل نص القضية في حقل text، أو ارفع ملفاً يحتوي "
                 "نصاً قابلاً للتحديد."
             )
-        if not ocr.get("available"):
+        if not ocr.get("available") and not ocr.get("remote_configured"):
             raise ValidationError(
                 "تعذّر قراءة الملفات لأن محرّك التعرّف الضوئي (OCR) غير متاح على "
                 "الخادم الحالي، وهذه الملفات لا تحتوي طبقة نص. أرسل نص القضية في "

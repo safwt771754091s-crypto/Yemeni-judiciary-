@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.permissions import Role
@@ -132,6 +132,12 @@ class Settings(BaseSettings):
     ocr_languages: str = "ara+eng"
     ocr_dpi: int = 300
     ocr_psm: int = 6
+    # Optional server-to-server OCR provider. The API key is read only by this backend.
+    ocr_service_url: str | None = None
+    ocr_service_api_key: str | None = None
+    ocr_service_tenant_id: str = "judiciary"
+    ocr_service_timeout_seconds: float = Field(default=90.0, ge=5.0, le=300.0)
+    ocr_service_min_confidence: float = Field(default=0.60, ge=0.0, le=1.0)
     # A PDF page whose embedded text layer yields fewer characters than this is
     # re-read with OCR (typical of scanned filings).
     pdf_text_min_chars: int = 80
@@ -233,6 +239,8 @@ class Settings(BaseSettings):
 
     @field_validator(
         "llm_api_key",
+        "ocr_service_url",
+        "ocr_service_api_key",
         "n8n_hmac_secret",
         "owner_email",
         "app_base_url",
@@ -385,6 +393,20 @@ class Settings(BaseSettings):
                 probe()
             except RuntimeError as exc:
                 problems.append(f"{label}: {exc}")
+        if bool(self.ocr_service_url) != bool(self.ocr_service_api_key):
+            problems.append("OCR_SERVICE_URL and OCR_SERVICE_API_KEY must be configured together")
+        if self.ocr_service_url and self.ocr_service_api_key:
+            if len(self.ocr_service_api_key.strip()) < 32:
+                problems.append("OCR_SERVICE_API_KEY must contain at least 32 characters")
+            if not self.ocr_service_tenant_id.strip():
+                problems.append("OCR_SERVICE_TENANT_ID must not be empty")
+        if self.ocr_service_url:
+            try:
+                ocr_url = urlsplit(self.ocr_service_url)
+                if ocr_url.scheme != "https" or not ocr_url.hostname:
+                    problems.append("OCR_SERVICE_URL must be a valid HTTPS URL in production")
+            except ValueError:
+                problems.append("OCR_SERVICE_URL is invalid")
         if problems:
             raise RuntimeError(
                 "unsafe production configuration — refusing to start: "

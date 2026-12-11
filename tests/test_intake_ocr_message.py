@@ -110,3 +110,31 @@ async def test_disabled_ocr_is_not_blamed_on_the_scan(client, monkeypatch):
     message = response.json()["error"]["message"]
     assert "معطّل" in message
     assert "إعادة تصويرها" not in message
+
+
+def test_ocr_transcription_requires_human_review_before_judgment():
+    from types import SimpleNamespace
+
+    from app.api.v1.routes.intake import _gate_judgment_on_ocr
+
+    warnings = []
+    requested = _gate_judgment_on_ocr(
+        [SimpleNamespace(used_ocr=True)], True, warnings
+    )
+
+    assert requested is False
+    assert any("أُوقفت صياغة مسودة الحكم" in warning for warning in warnings)
+
+
+def test_native_text_document_does_not_disable_judgment_drafting():
+    from types import SimpleNamespace
+
+    from app.api.v1.routes.intake import _gate_judgment_on_ocr
+
+    warnings = []
+    requested = _gate_judgment_on_ocr(
+        [SimpleNamespace(used_ocr=False)], True, warnings
+    )
+
+    assert requested is True
+    assert warnings == []
