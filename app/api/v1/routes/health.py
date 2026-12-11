@@ -40,24 +40,65 @@ async def health() -> dict:
     }
 
 
+def _readiness_status(
+    *,
+    database_configured: bool,
+    database_connected: bool,
+    ocr: dict[str, object],
+    llm_name: str,
+    embedding_name: str,
+) -> str:
+    """Only report ready when the production-critical capabilities are real.
+
+    The API can remain live for diagnostics while being operationally degraded.
+    In-memory storage, mock reasoning, hash embeddings, or an unavailable OCR
+    engine must never be presented as a ready legal-document platform.
+    """
+    if not database_configured or not database_connected:
+        return "degraded"
+    if ocr.get("enabled") and not ocr.get("available"):
+        return "degraded"
+    if not ocr.get("enabled"):
+        return "degraded"
+    if llm_name == "mock" or embedding_name == "hash":
+        return "degraded"
+    return "ready"
+
+
 @router.get("/health/ready", summary="فحص الجاهزية والاعتماديات")
 async def readiness() -> dict:
     db_ok = await database.healthy()
+    ocr = ocr_status()
+    llm_name = llm_provider.name
+    embedding_name = settings.embedding_provider
+    status = _readiness_status(
+        database_configured=settings.database_enabled,
+        database_connected=db_ok,
+        ocr=ocr,
+        llm_name=llm_name,
+        embedding_name=embedding_name,
+    )
     return {
-        "status": "ready" if db_ok or not settings.database_enabled else "degraded",
+        "status": status,
         "database": {
             "configured": settings.database_enabled,
             "connected": db_ok,
             "store": type(vector_store).__name__,
             "host": _dsn_host(settings.database_url),
         },
-        "embeddings": {"provider": settings.embedding_provider, "model": embedding_provider.model},
-        "llm": {"provider": llm_provider.name, "model": llm_provider.model},
+        "embeddings": {"provider": embedding_name, "model": embedding_provider.model},
+        "llm": {"provider": llm_name, "model": llm_provider.model},
         "retrieval": {
             "top_k": settings.retrieval_top_k,
             "vector_weight": settings.vector_weight,
             "keyword_weight": settings.keyword_weight,
         },
-        "ocr": ocr_status(),
+        "ocr": ocr,
         "n8n": {"enabled": settings.n8n_enabled},
+        "checks": {
+            "durable_database": settings.database_enabled and db_ok,
+            "semantic_embeddings": embedding_name != "hash",
+            "real_llm": llm_name != "mock",
+            "document_ocr": bool(ocr.get("enabled") and ocr.get("available")),
+        },
     }
