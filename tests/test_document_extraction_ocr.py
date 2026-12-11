@@ -178,7 +178,10 @@ def test_remote_ocr_uses_backend_key_and_checks_tenant(monkeypatch):
             return {
                 "tenant_id": "judiciary",
                 "status": "done",
-                "pages": [{"text": ARABIC_FILING, "mean_confidence": 0.94}],
+                "pages": [
+                    {"text": ARABIC_FILING, "mean_confidence": 0.94},
+                    {"text": "ملحق القضية", "mean_confidence": 0.91},
+                ],
                 "warnings": [],
             }
 
@@ -192,6 +195,9 @@ def test_remote_ocr_uses_backend_key_and_checks_tenant(monkeypatch):
     text, warnings = extraction._remote_ocr_bytes("scan.png", b"image-bytes", "image/png")
 
     assert "المحكمة الابتدائية" in text
+    assert "ملحق القضية" in text
+    assert "\n\n" in text
+    assert r"\n\n" not in text
     assert captured["headers"] == {"x-api-key": "test-secret"}
     assert captured["url"] == "https://ocr.example/api/v1/ocr/parse"
     assert any(
