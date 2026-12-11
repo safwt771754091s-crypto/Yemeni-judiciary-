@@ -160,3 +160,95 @@ class TestPdfOcrFallback:
         assert page.method == "unreadable"
         assert page.text == ""
         assert any("تعذّرت قراءة الصفحات" in w for w in result.warnings)
+
+
+def test_remote_ocr_uses_backend_key_and_checks_tenant(monkeypatch):
+    from app.services import document_extraction as extraction
+
+    monkeypatch.setattr(extraction.settings, "ocr_service_url", "https://ocr.example")
+    monkeypatch.setattr(extraction.settings, "ocr_service_api_key", "test-secret")
+    monkeypatch.setattr(extraction.settings, "ocr_service_tenant_id", "judiciary")
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "tenant_id": "judiciary",
+                "status": "done",
+                "pages": [{"text": ARABIC_FILING, "mean_confidence": 0.94}],
+                "warnings": [],
+            }
+
+    def fake_post(url, *, headers, data, files, timeout):
+        captured.update(url=url, headers=headers, data=data, files=files, timeout=timeout)
+        return FakeResponse()
+
+    import httpx
+    monkeypatch.setattr(httpx, "post", fake_post)
+
+    text, warnings = extraction._remote_ocr_bytes("scan.png", b"image-bytes", "image/png")
+
+    assert "المحكمة الابتدائية" in text
+    assert captured["headers"] == {"x-api-key": "test-secret"}
+    assert captured["url"] == "https://ocr.example/api/v1/ocr/parse"
+    assert any("مراجعتها بشرياً" in warning for warning in warnings)
+
+
+def test_remote_ocr_rejects_unexpected_tenant(monkeypatch):
+    from app.services import document_extraction as extraction
+
+    monkeypatch.setattr(extraction.settings, "ocr_service_url", "https://ocr.example")
+    monkeypatch.setattr(extraction.settings, "ocr_service_api_key", "test-secret")
+    monkeypatch.setattr(extraction.settings, "ocr_service_tenant_id", "judiciary")
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "tenant_id": "another-court",
+                "status": "done",
+                "pages": [{"text": ARABIC_FILING, "mean_confidence": 0.99}],
+                "warnings": [],
+            }
+
+    import httpx
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: FakeResponse())
+
+    text, warnings = extraction._remote_ocr_bytes("scan.png", b"image-bytes", "image/png")
+
+    assert text == ""
+    assert any("هوية خدمة OCR" in warning for warning in warnings)
+
+
+def test_remote_ocr_low_confidence_is_flagged_for_human_review(monkeypatch):
+    from app.services import document_extraction as extraction
+
+    monkeypatch.setattr(extraction.settings, "ocr_service_url", "https://ocr.example")
+    monkeypatch.setattr(extraction.settings, "ocr_service_api_key", "test-secret")
+    monkeypatch.setattr(extraction.settings, "ocr_service_tenant_id", "judiciary")
+    monkeypatch.setattr(extraction.settings, "ocr_service_min_confidence", 0.60)
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "tenant_id": "judiciary",
+                "status": "done",
+                "pages": [{"text": ARABIC_FILING, "mean_confidence": 0.25}],
+                "warnings": [],
+            }
+
+    import httpx
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: FakeResponse())
+
+    text, warnings = extraction._remote_ocr_bytes("scan.png", b"image-bytes", "image/png")
+
+    assert text
+    assert any("ثقة OCR منخفضة" in warning for warning in warnings)
