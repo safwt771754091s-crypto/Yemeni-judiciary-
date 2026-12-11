@@ -136,8 +136,8 @@ class Settings(BaseSettings):
     ocr_service_url: str | None = None
     ocr_service_api_key: str | None = None
     ocr_service_tenant_id: str = "judiciary"
-    ocr_service_timeout_seconds: float = 90.0
-    ocr_service_min_confidence: float = 0.60
+    ocr_service_timeout_seconds: float = Field(default=90.0, ge=5.0, le=300.0)
+    ocr_service_min_confidence: float = Field(default=0.60, ge=0.0, le=1.0)
     # A PDF page whose embedded text layer yields fewer characters than this is
     # re-read with OCR (typical of scanned filings).
     pdf_text_min_chars: int = 80
@@ -395,6 +395,11 @@ class Settings(BaseSettings):
                 problems.append(f"{label}: {exc}")
         if bool(self.ocr_service_url) != bool(self.ocr_service_api_key):
             problems.append("OCR_SERVICE_URL and OCR_SERVICE_API_KEY must be configured together")
+        if self.ocr_service_url and self.ocr_service_api_key:
+            if len(self.ocr_service_api_key.strip()) < 32:
+                problems.append("OCR_SERVICE_API_KEY must contain at least 32 characters")
+            if not self.ocr_service_tenant_id.strip():
+                problems.append("OCR_SERVICE_TENANT_ID must not be empty")
         if self.ocr_service_url:
             try:
                 ocr_url = urlsplit(self.ocr_service_url)
