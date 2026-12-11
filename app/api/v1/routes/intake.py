@@ -122,9 +122,28 @@ async def submit_intake(
         for document in documents:
             document.text = None
     if not combined.strip():
+        # Distinguish "the server cannot OCR" from "this page would not read".
+        # The generic message told a clerk to enable OCR that was already
+        # enabled, when the engine is simply absent from the runtime; that
+        # sends them to re-scan a file that no scan can fix.
+        ocr = ocr_status()
+        if not settings.ocr_enabled:
+            raise ValidationError(
+                "تعذّر استخراج أي نص من الملفات، والتعرّف الضوئي (OCR) معطّل في "
+                "إعدادات الخادم. أرسل نص القضية في حقل text، أو ارفع ملفاً يحتوي "
+                "نصاً قابلاً للتحديد."
+            )
+        if not ocr.get("available"):
+            raise ValidationError(
+                "تعذّر قراءة الملفات لأن محرّك التعرّف الضوئي (OCR) غير متاح على "
+                "الخادم الحالي، وهذه الملفات لا تحتوي طبقة نص. أرسل نص القضية في "
+                "حقل text، أو ارفع ملفاً يحتوي نصاً قابلاً للتحديد. هذه مشكلة في "
+                "بيئة النشر لا في الملف."
+            )
         raise ValidationError(
-            "تعذّر استخراج أي نص من الملفات المرفوعة. إن كانت ممسوحة ضوئياً فتأكد من "
-            "تفعيل التعرّف الضوئي (OCR)، أو أرسل نص القضية في حقل text."
+            "تعذّر استخراج أي نص من الملفات المرفوعة. لا نص في الملفات ولم يُستخرج "
+            "شيء بالتعرّف الضوئي؛ يُرجى إعادة تصويرها بجودة أعلى، أو إرسال نص "
+            "القضية في حقل text."
         )
     if len(combined) > settings.max_case_text_chars:
         combined = combined[: settings.max_case_text_chars]
