@@ -120,7 +120,10 @@ tr:hover td{background:#1a2531}
 .cite q{display:block;color:#d8c79a;font-size:12.5px;margin-top:6px}
 
 /* -- chat -------------------------------------------------------------- */
-.chat{display:flex;flex-direction:column;height:min(66vh,620px);
+/* dvh, not vh: on mobile the browser chrome and the on-screen keyboard shrink
+   the visual viewport, and 66vh keeps the send button underneath them. The vh
+   line stays first as the fallback for browsers without dvh. */
+.chat{display:flex;flex-direction:column;height:min(66vh,620px);height:min(66dvh,620px);
   border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:#111a22}
 .chat-log{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
 .msg{max-width:86%;border-radius:12px;padding:11px 14px;font-size:14px;white-space:pre-wrap;word-wrap:break-word}
@@ -131,7 +134,7 @@ tr:hover td{background:#1a2531}
 .chat-form{display:flex;gap:9px;padding:12px;border-top:1px solid var(--line);background:var(--panel)}
 .chat-form textarea{min-height:44px;max-height:120px;flex:1;margin:0}
 .chat-side{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);
-  padding:12px;max-height:min(66vh,620px);overflow:auto}
+  padding:12px;max-height:min(66vh,620px);max-height:min(66dvh,620px);overflow:auto}
 .conv-item{padding:9px 11px;border-radius:8px;border:1px solid transparent;cursor:pointer;font-size:13px}
 .conv-item:hover{background:#1a2531}
 .conv-item.on{border-color:var(--gold);background:#1d2836}
@@ -164,6 +167,37 @@ footer{color:var(--muted);font-size:12px;text-align:center;padding:22px}
 .toast{position:fixed;inset-inline-start:20px;bottom:20px;z-index:60;
   background:#22303f;border:1px solid var(--gold);color:var(--ink);border-radius:10px;
   padding:12px 18px;font-size:13.5px;max-width:380px;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+
+/* -- assistant: conversation list beside the chat ---------------------- */
+/* These rules live here, not in a style="" attribute, because an inline
+   grid-template-columns wins over the media query and the 280px column then
+   pushes the page 86px wider than a 390px phone screen. */
+.assistant-layout{grid-template-columns:280px 1fr;align-items:start}
+@media(max-width:820px){
+  .assistant-layout{grid-template-columns:1fr}
+  .chat-side{max-height:190px}
+}
+
+/* -- mobile shell ------------------------------------------------------ */
+@media(max-width:820px){
+  .topbar{padding:9px 12px;gap:8px}
+  .topbar .brand{font-size:14.5px;min-width:0}
+  .topbar .brand span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topbar .user-chip{display:none}
+  .nav{width:100%;overflow-x:auto;flex-wrap:nowrap;
+    scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .nav::-webkit-scrollbar{display:none}
+  .nav button{flex:none}
+  .wrap{padding:12px}
+  .card{padding:14px}
+  /* 16px stops iOS Safari from zooming the page when a field is focused. */
+  input,textarea,select{font-size:16px}
+  .toast{inset-inline:12px;max-width:none;bottom:12px}
+}
+
+/* Tables are wider than a phone. Scrolling the table alone keeps the page
+   itself from moving sideways. */
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
 
 /* -- install ("add to home screen") ----------------------------------- */
 .install-modal{position:fixed;inset:0;z-index:80;display:flex;align-items:center;
