@@ -163,7 +163,7 @@ def _remote_ocr_bytes(
 
         pages = payload.get("pages") or []
         texts = [str(page.get("text") or "") for page in pages]
-        text = "\\n\\n".join(part for part in texts if part.strip())
+        text = "\n\n".join(part for part in texts if part.strip())
         if not text:
             text = str(payload.get("raw_text") or "")
         warnings = [str(item) for item in payload.get("warnings") or []]
