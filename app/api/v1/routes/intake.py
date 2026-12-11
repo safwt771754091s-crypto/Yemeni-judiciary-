@@ -113,6 +113,15 @@ async def submit_intake(
     documents, doc_warnings = intake_service.read_documents(payloads)
     warnings.extend(doc_warnings)
 
+    # OCR text is a transcription aid, not an authoritative court record.
+    # Never let OCR-derived text trigger unattended judgment generation.
+    if any(document.used_ocr for document in documents) and generate_judgment:
+        generate_judgment = False
+        warnings.append(
+            "تحتوي المرفقات على نص مستخرج بالتعرّف الضوئي (OCR). أُوقفت صياغة "
+            "مسودة الحكم تلقائياً حتى يراجع الموظف المختص النص ويطابقه مع الأصول."
+        )
+
     # 2. combine + structure ----------------------------------------------
     # The combined text is built before the per-document full text is dropped:
     # the response keeps only a preview by default to stay small, but the
@@ -133,7 +142,7 @@ async def submit_intake(
                 "إعدادات الخادم. أرسل نص القضية في حقل text، أو ارفع ملفاً يحتوي "
                 "نصاً قابلاً للتحديد."
             )
-        if not ocr.get("available"):
+        if not ocr.get("available") and not ocr.get("remote_configured"):
             raise ValidationError(
                 "تعذّر قراءة الملفات لأن محرّك التعرّف الضوئي (OCR) غير متاح على "
                 "الخادم الحالي، وهذه الملفات لا تحتوي طبقة نص. أرسل نص القضية في "
