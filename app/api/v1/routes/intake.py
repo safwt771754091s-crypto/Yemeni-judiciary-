@@ -39,6 +39,19 @@ router = APIRouter(prefix="/cases", tags=["intake"])
 logger = get_logger(__name__)
 
 
+def _gate_judgment_on_ocr(
+    documents: list[Any], requested: bool, warnings: list[str]
+) -> bool:
+    """Require a human to verify OCR transcriptions before drafting a judgment."""
+    if requested and any(getattr(document, "used_ocr", False) for document in documents):
+        warnings.append(
+            "تحتوي المرفقات على نص مستخرج بالتعرّف الضوئي (OCR). أُوقفت صياغة "
+            "مسودة الحكم تلقائياً حتى يراجع الموظف المختص النص ويطابقه مع الأصول."
+        )
+        return False
+    return requested
+
+
 @router.post(
     "/intake",
     response_model=IntakeResponse,
@@ -115,12 +128,9 @@ async def submit_intake(
 
     # OCR text is a transcription aid, not an authoritative court record.
     # Never let OCR-derived text trigger unattended judgment generation.
-    if any(document.used_ocr for document in documents) and generate_judgment:
-        generate_judgment = False
-        warnings.append(
-            "تحتوي المرفقات على نص مستخرج بالتعرّف الضوئي (OCR). أُوقفت صياغة "
-            "مسودة الحكم تلقائياً حتى يراجع الموظف المختص النص ويطابقه مع الأصول."
-        )
+    generate_judgment = _gate_judgment_on_ocr(
+        documents, generate_judgment, warnings
+    )
 
     # 2. combine + structure ----------------------------------------------
     # The combined text is built before the per-document full text is dropped:
