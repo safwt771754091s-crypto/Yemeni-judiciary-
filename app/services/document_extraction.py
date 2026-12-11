@@ -101,11 +101,19 @@ def ocr_status() -> dict[str, object]:
         version = str(pytesseract.get_tesseract_version())
         languages = sorted(pytesseract.get_languages(config="") or [])
     except Exception as exc:
-        return {"enabled": True, "available": False, "error": str(exc), "languages": []}
+        return {
+            "enabled": True,
+            "available": False,
+            "remote_configured": _remote_ocr_configured(),
+            "provider": "remote" if _remote_ocr_configured() else None,
+            "error": str(exc),
+            "languages": [],
+        }
     wanted = [lang.strip() for lang in settings.ocr_languages.split("+") if lang.strip()]
     return {
         "enabled": True,
         "available": True,
+        "remote_configured": _remote_ocr_configured(),
         "version": version,
         "languages": languages,
         "missing_languages": [lang for lang in wanted if lang not in languages],
@@ -120,6 +128,61 @@ def _ocr_image(image: object) -> str:
     return pytesseract.image_to_string(
         image, lang=settings.ocr_languages, config=config
     )
+
+
+def _remote_ocr_configured() -> bool:
+    return bool(settings.ocr_service_url and settings.ocr_service_api_key)
+
+
+def _remote_ocr_bytes(
+    filename: str, data: bytes, content_type: str = "image/png"
+) -> tuple[str, list[str]]:
+    """Call the OCR provider from the backend; credentials never reach clients."""
+    if not _remote_ocr_configured():
+        return "", []
+
+    import httpx
+
+    endpoint = settings.ocr_service_url.rstrip("/") + "/api/v1/ocr/parse"
+    headers = {"x-api-key": settings.ocr_service_api_key}
+    try:
+        response = httpx.post(
+            endpoint,
+            headers=headers,
+            data={"languages": settings.ocr_languages},
+            files={"file": (filename, data, content_type)},
+            timeout=settings.ocr_service_timeout_seconds,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if payload.get("tenant_id") != settings.ocr_service_tenant_id:
+            logger.error("remote OCR tenant identity mismatch")
+            return "", ["تعذّر التحقق من هوية خدمة OCR؛ لم يُعتمد النص المستخرج."]
+        if payload.get("status") not in {"done", "partial"}:
+            return "", ["لم تتمكن خدمة OCR من قراءة المستند؛ يلزم فحص النسخة الأصلية."]
+
+        pages = payload.get("pages") or []
+        texts = [str(page.get("text") or "") for page in pages]
+        text = "\\n\\n".join(part for part in texts if part.strip())
+        if not text:
+            text = str(payload.get("raw_text") or "")
+        warnings = [str(item) for item in payload.get("warnings") or []]
+        confidences = [
+            float(page.get("mean_confidence", 0.0))
+            for page in pages
+            if page.get("text", "").strip()
+        ]
+        if confidences and min(confidences) < settings.ocr_service_min_confidence:
+            warnings.append(
+                "ثقة OCR منخفضة في صفحة واحدة على الأقل؛ يجب مطابقة النص مع المستند الأصلي."
+            )
+        warnings.append(
+            "النص مستخرج من OCR خارجي ولا يُعد دليلاً معتمداً قبل المراجعة البشرية ومطابقته بالأصل."
+        )
+        return _clean_page_text(text), warnings
+    except Exception as exc:
+        logger.warning("remote OCR request failed type=%s", exc.__class__.__name__)
+        return "", ["تعذّر الاتصال بخدمة OCR الخارجية؛ لم يُعتمد أي نص منها."]
 
 
 def _clean_page_text(text: str) -> str:
