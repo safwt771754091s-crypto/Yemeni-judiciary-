@@ -118,7 +118,9 @@ def ocr_status() -> dict[str, object]:
     return {
         "enabled": True,
         "available": True,
+        "local_available": True,
         "remote_configured": _remote_ocr_configured(),
+        "provider": "local",
         "version": version,
         "languages": languages,
         "missing_languages": [lang for lang in wanted if lang not in languages],
