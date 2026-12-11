@@ -95,23 +95,35 @@ def ocr_status() -> dict[str, object]:
     """Report OCR readiness so /health/ready can surface a missing engine."""
     if not settings.ocr_enabled:
         return {"enabled": False, "available": False, "languages": []}
-    try:
-        import pytesseract
+    if _tesseract_available():
+        try:
+            import pytesseract
 
-        version = str(pytesseract.get_tesseract_version())
-        languages = sorted(pytesseract.get_languages(config="") or [])
-    except Exception as exc:
+            version = str(pytesseract.get_tesseract_version())
+            languages = sorted(pytesseract.get_languages(config="") or [])
+        except Exception as exc:
+            logger.warning("local OCR status probe failed type=%s", exc.__class__.__name__)
+            remote_available = _remote_ocr_configured()
+            return {
+                "enabled": True,
+                "available": remote_available,
+                "local_available": False,
+                "remote_configured": remote_available,
+                "provider": "remote" if remote_available else None,
+                "error": None if remote_available else str(exc),
+                "languages": [],
+            }
+    else:
         remote_available = _remote_ocr_configured()
         return {
             "enabled": True,
-            # The remote provider is a valid OCR engine even when this runtime
-            # has no local Tesseract binary. Readiness must reflect the actual
-            # extraction fallback, not only the optional local installation.
+            # Use the same local-engine probe as extraction so readiness cannot
+            # report Tesseract as available when extraction cannot invoke it.
             "available": remote_available,
             "local_available": False,
             "remote_configured": remote_available,
             "provider": "remote" if remote_available else None,
-            "error": None if remote_available else str(exc),
+            "error": None if remote_available else "tesseract is not installed or it's not in your PATH.",
             "languages": [],
         }
     wanted = [lang.strip() for lang in settings.ocr_languages.split("+") if lang.strip()]
