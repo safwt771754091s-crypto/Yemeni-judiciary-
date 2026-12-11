@@ -261,3 +261,21 @@ def test_remote_ocr_low_confidence_is_flagged_for_human_review(monkeypatch):
 
     assert text
     assert any("ثقة OCR منخفضة" in warning for warning in warnings)
+
+def test_remote_ocr_counts_as_available_without_local_tesseract(monkeypatch):
+    from app.services import document_extraction as extraction
+
+    monkeypatch.setattr(extraction.settings, "ocr_enabled", True)
+    monkeypatch.setattr(extraction.settings, "ocr_service_url", "https://ocr.example")
+    monkeypatch.setattr(extraction.settings, "ocr_service_api_key", "x" * 40)
+    monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
+
+    status = extraction.ocr_status()
+
+    assert status["enabled"] is True
+    assert status["available"] is True
+    assert status["local_available"] is False
+    assert status["remote_configured"] is True
+    assert status["provider"] == "remote"
+    assert status["error"] is None
+
