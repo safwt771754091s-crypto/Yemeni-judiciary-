@@ -170,7 +170,7 @@ def _remote_ocr_bytes(
         confidences = [
             float(page.get("mean_confidence", 0.0))
             for page in pages
-            if page.get("text", "").strip()
+            if str(page.get("text") or "").strip()
         ]
         if confidences and min(confidences) < settings.ocr_service_min_confidence:
             warnings.append(
