@@ -393,6 +393,15 @@ class Settings(BaseSettings):
                 probe()
             except RuntimeError as exc:
                 problems.append(f"{label}: {exc}")
+        if bool(self.ocr_service_url) != bool(self.ocr_service_api_key):
+            problems.append("OCR_SERVICE_URL and OCR_SERVICE_API_KEY must be configured together")
+        if self.ocr_service_url:
+            try:
+                ocr_url = urlsplit(self.ocr_service_url)
+                if ocr_url.scheme != "https" or not ocr_url.hostname:
+                    problems.append("OCR_SERVICE_URL must be a valid HTTPS URL in production")
+            except ValueError:
+                problems.append("OCR_SERVICE_URL is invalid")
         if problems:
             raise RuntimeError(
                 "unsafe production configuration — refusing to start: "
