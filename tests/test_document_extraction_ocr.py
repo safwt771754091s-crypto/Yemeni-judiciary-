@@ -194,7 +194,10 @@ def test_remote_ocr_uses_backend_key_and_checks_tenant(monkeypatch):
     assert "المحكمة الابتدائية" in text
     assert captured["headers"] == {"x-api-key": "test-secret"}
     assert captured["url"] == "https://ocr.example/api/v1/ocr/parse"
-    assert any("مراجعتها بشرياً" in warning for warning in warnings)
+    assert any(
+        "قبل المراجعة البشرية" in warning and "مطابقته بالأصل" in warning
+        for warning in warnings
+    )
 
 
 def test_remote_ocr_rejects_unexpected_tenant(monkeypatch):
