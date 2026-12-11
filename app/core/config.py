@@ -6,10 +6,26 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.permissions import Role
+
+
+def _default_app_env() -> str:
+    """Infer the deployment environment when the host provides one.
+
+    Vercel sets VERCEL_ENV independently of the application's APP_ENV. Without
+    this fallback a production deployment that omits APP_ENV silently runs with
+    development security guards disabled. An explicit APP_ENV still takes
+    precedence through pydantic-settings.
+    """
+    host_env = os.environ.get("VERCEL_ENV", "").strip().lower()
+    if host_env == "production":
+        return "production"
+    if host_env == "preview":
+        return "staging"
+    return "development"
 
 
 def _clean_dsn(raw: str) -> str | None:
@@ -43,7 +59,7 @@ class Settings(BaseSettings):
 
     # --- app ---
     app_name: str = "Legal AI Platform - Yemen"
-    app_env: Literal["development", "staging", "production", "test"] = "development"
+    app_env: Literal["development", "staging", "production", "test"] = Field(default_factory=_default_app_env)
     log_level: str = "INFO"
     api_prefix: str = "/api/v1"
 
