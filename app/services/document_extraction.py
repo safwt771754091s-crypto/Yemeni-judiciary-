@@ -295,8 +295,21 @@ def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
             page = document.load_page(index)
             text = _clean_page_text(page.get_text("text") or "")
             method = "text"
-            if not usable_text(text) and settings.ocr_enabled and _tesseract_available():
-                ocr_text = _ocr_pdf_page(page, pymupdf)
+            if not usable_text(text) and settings.ocr_enabled and (
+                _tesseract_available() or _remote_ocr_configured()
+            ):
+                ocr_text = _ocr_pdf_page(page, pymupdf) if _tesseract_available() else ""
+                remote_warnings: list[str] = []
+                if not usable_text(ocr_text) and _remote_ocr_configured():
+                    try:
+                        pixmap = page.get_pixmap(dpi=settings.ocr_dpi, colorspace=pymupdf.csRGB)
+                        png_bytes = pixmap.tobytes("png")
+                        ocr_text, remote_warnings = _remote_ocr_bytes(
+                            f"page-{index + 1}.png", png_bytes, "image/png"
+                        )
+                    except Exception as exc:
+                        logger.warning("remote PDF page rendering failed type=%s", exc.__class__.__name__)
+                result.warnings.extend(remote_warnings)
                 if usable_text(ocr_text) or len(ocr_text) > len(text):
                     text, method = ocr_text, "ocr"
                     ocr_pages.append(index + 1)
@@ -357,23 +370,35 @@ def _extract_image(data: bytes, result: ExtractionResult) -> None:
     if not settings.ocr_enabled:
         result.error = "خدمة التعرّف الضوئي (OCR) معطّلة؛ لا يمكن قراءة ملف صورة."
         return
-    if not _tesseract_available():
+    text = ""
+    if _tesseract_available():
+        try:
+            from PIL import Image
+
+            image = Image.open(io.BytesIO(data))
+            if image.mode not in ("L", "RGB"):
+                image = image.convert("RGB")
+            text = _clean_page_text(_ocr_image(image))
+        except Exception as exc:
+            logger.warning("local image OCR failed type=%s", exc.__class__.__name__)
+    remote_warnings: list[str] = []
+    if not text and _remote_ocr_configured():
+        import mimetypes
+
+        content_type = mimetypes.guess_type(result.filename)[0] or "application/octet-stream"
+        text, remote_warnings = _remote_ocr_bytes(result.filename, data, content_type)
+    if not text and not _tesseract_available() and not _remote_ocr_configured():
         result.error = (
-            "محرّك التعرّف الضوئي (Tesseract) غير مثبّت على الخادم؛ لا يمكن قراءة الصور."
+            "محرّك التعرّف الضوئي (OCR) غير متاح محلياً ولا توجد خدمة OCR خارجية مهيأة."
         )
         return
-    from PIL import Image
-
-    image = Image.open(io.BytesIO(data))
-    if image.mode not in ("L", "RGB"):
-        image = image.convert("RGB")
-    text = _clean_page_text(_ocr_image(image))
-    result.pages.append(ExtractedPage(number=1, text=text, method="ocr"))
+    result.pages.append(ExtractedPage(number=1, text=text, method="ocr" if text else "unreadable"))
     result.text = text
     result.page_count = 1
+    result.warnings.extend(remote_warnings)
     result.warnings.append(
-        "نُفِّذ التعرّف الضوئي (OCR) على الصورة. النص المستخرج قد يحتمل أخطاءً في النقل؛ "
-        "يُرجى مطابقته مع الأصل قبل الاعتماد عليه."
+        "نُفِّذ التعرّف الضوئي (OCR) على الصورة. النص المستخرج قد يحتمل أخطاءً؛ "
+        "يجب مطابقته مع الأصل ومراجعته بشرياً قبل الاعتماد عليه."
     )
 
 
