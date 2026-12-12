@@ -86,7 +86,9 @@ def _tesseract_available() -> bool:
         import pytesseract
 
         pytesseract.get_tesseract_version()
-        return True
+        languages = set(pytesseract.get_languages(config="") or [])
+        wanted = {lang.strip() for lang in settings.ocr_languages.split("+") if lang.strip()}
+        return wanted.issubset(languages)
     except Exception:  # pragma: no cover - depends on the host image
         return False
 
