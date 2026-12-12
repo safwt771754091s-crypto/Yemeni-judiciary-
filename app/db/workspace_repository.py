@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.core.config import settings
-from app.core.errors import NotFoundError
+from app.core.errors import ForbiddenError, NotFoundError
 from app.core.logging import get_logger
 from app.db.pool import database
 from app.db.repositories import _jsonable
@@ -210,7 +210,7 @@ class WorkspaceRepository:
             async with database.transaction() as conn:
                 item, user, scope, case = await self._locked_authorization(conn, item_id, user_id)
                 if not self._authorized(item, user, scope, case):
-                    raise NotFoundError("العنصر غير موجود")
+                    raise ForbiddenError("لا تملك صلاحية تعديل هذا العنصر")
                 row = await conn.fetchrow(
                     "update portal_workspace_items set "
                     "title = coalesce($2, title), status = coalesce($3, status), "
@@ -225,8 +225,10 @@ class WorkspaceRepository:
         from app.db.repositories import case_repository
         item = self._items.get(str(item_id))
         case = await case_repository.get_case(str(item["case_id"])) if item and item.get("case_id") else None
-        if item is None or not self._authorized(item, user_context, build_scope(user_context), case):
+        if item is None:
             raise NotFoundError("العنصر غير موجود")
+        if not self._authorized(item, user_context, build_scope(user_context), case):
+            raise ForbiddenError("لا تملك صلاحية تعديل هذا العنصر")
         for field in ("title", "status", "scheduled_at", "body", "payload"):
             if changes.get(field) is not None:
                 item[field] = changes[field]
@@ -238,7 +240,7 @@ class WorkspaceRepository:
             async with database.transaction() as conn:
                 item, user, scope, case = await self._locked_authorization(conn, item_id, user_id)
                 if not self._authorized(item, user, scope, case):
-                    raise NotFoundError("العنصر غير موجود")
+                    raise ForbiddenError("لا تملك صلاحية حذف هذا العنصر")
                 await conn.execute(
                     "delete from portal_workspace_items where id = $1",
                     uuid.UUID(str(item_id)),
@@ -248,8 +250,10 @@ class WorkspaceRepository:
         from app.db.repositories import case_repository
         item = self._items.get(str(item_id))
         case = await case_repository.get_case(str(item["case_id"])) if item and item.get("case_id") else None
-        if item is None or not self._authorized(item, user_context, build_scope(user_context), case):
+        if item is None:
             raise NotFoundError("العنصر غير موجود")
+        if not self._authorized(item, user_context, build_scope(user_context), case):
+            raise ForbiddenError("لا تملك صلاحية حذف هذا العنصر")
         self._items.pop(str(item_id), None)
 
     async def update(
