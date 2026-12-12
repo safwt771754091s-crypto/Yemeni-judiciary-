@@ -114,14 +114,14 @@ class WorkspaceService:
         changes = payload.model_dump(exclude_unset=True)
         if "status" in changes and changes["status"] is not None:
             changes["status"] = getattr(changes["status"], "value", changes["status"])
-        updated = await self.repository.update_authorized(item_id, str(user["id"]), **changes)
+        updated = await self.repository.update_authorized(item_id, str(user["id"]), user_context=user, **changes)
         await case_repository.audit(
             "workspace", "updated", item_id, actor=user["username"], payload=changes
         )
         return self._to_out(updated)
 
     async def delete_item(self, user: dict[str, Any], item_id: str) -> None:
-        await self.repository.delete_authorized(item_id, str(user["id"]))
+        await self.repository.delete_authorized(item_id, str(user["id"]), user_context=user)
         await case_repository.audit("workspace", "deleted", item_id, actor=user["username"])
 
     async def _can_access(
