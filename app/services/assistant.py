@@ -24,10 +24,10 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from app.core.logging import get_logger
 from app.core.case_access import build_scope
-from app.db.repositories import case_repository
+from app.core.logging import get_logger
 from app.db.assistant_repository import AssistantRepository, assistant_repository
+from app.db.repositories import case_repository
 from app.llm.chains import build_assistant_chain
 from app.llm.validator import citation_floor, validate_citations
 from app.schemas.assistant import (
