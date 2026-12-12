@@ -111,29 +111,17 @@ class WorkspaceService:
     async def update_item(
         self, user: dict[str, Any], item_id: str, payload: WorkspaceItemUpdate
     ) -> WorkspaceItemOut:
-        item = await self.repository.get(item_id)
-        if item is None:
-            from app.core.errors import NotFoundError
-            raise NotFoundError("العنصر غير موجود")
-        if not await self._can_access(user, item):
-            raise ForbiddenError("لا تملك صلاحية تعديل هذا العنصر")
         changes = payload.model_dump(exclude_unset=True)
         if "status" in changes and changes["status"] is not None:
             changes["status"] = getattr(changes["status"], "value", changes["status"])
-        updated = await self.repository.update(item_id, **changes)
+        updated = await self.repository.update_authorized(item_id, str(user["id"]), user_context=user, **changes)
         await case_repository.audit(
             "workspace", "updated", item_id, actor=user["username"], payload=changes
         )
         return self._to_out(updated)
 
     async def delete_item(self, user: dict[str, Any], item_id: str) -> None:
-        item = await self.repository.get(item_id)
-        if item is None:
-            from app.core.errors import NotFoundError
-            raise NotFoundError("العنصر غير موجود")
-        if not await self._can_access(user, item, write=True):
-            raise ForbiddenError("لا تملك صلاحية حذف هذا العنصر")
-        await self.repository.delete(item_id)
+        await self.repository.delete_authorized(item_id, str(user["id"]), user_context=user)
         await case_repository.audit("workspace", "deleted", item_id, actor=user["username"])
 
     async def _can_access(

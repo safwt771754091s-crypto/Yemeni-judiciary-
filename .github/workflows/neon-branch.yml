@@ -72,6 +72,12 @@ jobs:
           NEON_DATABASE_URL: ${{ steps.create_branch.outputs.db_url }}
         run: python scripts/setup_neon.py --dsn "$NEON_DATABASE_URL"
 
+      - name: Run PostgreSQL tenant-isolation integration checks
+        env:
+          # Use the direct disposable Preview connection; never use production.
+          NEON_DATABASE_URL: ${{ steps.create_branch.outputs.db_url }}
+        run: python scripts/test_postgres_tenant_isolation.py
+
   delete_neon_branch:
     name: Delete Neon branch
     if: github.event.action == 'closed'
