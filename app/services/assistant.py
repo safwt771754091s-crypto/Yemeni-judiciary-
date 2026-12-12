@@ -25,6 +25,8 @@ import time
 from typing import Any
 
 from app.core.logging import get_logger
+from app.core.case_access import build_scope
+from app.db.repositories import case_repository
 from app.db.assistant_repository import AssistantRepository, assistant_repository
 from app.llm.chains import build_assistant_chain
 from app.llm.validator import citation_floor, validate_citations
@@ -65,6 +67,11 @@ class AssistantService:
     ) -> AssistantAnswer:
         started = time.perf_counter()
         user_id = str(user["id"])
+        if case_id:
+            scoped_case = await case_repository.get_case(str(case_id), scope=build_scope(user))
+            if scoped_case is None:
+                from app.core.errors import NotFoundError
+                raise NotFoundError("القضية غير موجودة")
 
         conversation = await self._resolve_conversation(
             user_id=user_id,
@@ -76,7 +83,7 @@ class AssistantService:
         conv_id = str(conversation["id"])
 
         history = (
-            await self.repository.recent_history(conv_id, limit=_HISTORY_TURNS)
+            await self.repository.recent_history(conv_id, user_id=user_id, limit=_HISTORY_TURNS)
             if include_history
             else []
         )
@@ -124,9 +131,10 @@ class AssistantService:
             warnings.append(mismatch)
 
         # Persist the turn (question then answer) so the thread is reconstructible.
-        await self.repository.add_message(conv_id, role="user", content=question)
+        await self.repository.add_message(conv_id, user_id=user_id, role="user", content=question)
         stored = await self.repository.add_message(
             conv_id,
+            user_id=user_id,
             role="assistant",
             content=answer_text,
             citations=[c.model_dump(mode="json") for c in citations],
@@ -135,7 +143,7 @@ class AssistantService:
             provider=result.provider,
             needs_review=needs_review,
         )
-        await self.repository.touch_conversation(conv_id)
+        await self.repository.touch_conversation(conv_id, user_id=user_id)
 
         duration_ms = (time.perf_counter() - started) * 1000
         logger.info(
@@ -185,7 +193,7 @@ class AssistantService:
             from app.core.errors import NotFoundError
 
             raise NotFoundError("المحادثة غير موجودة")
-        messages = await self.repository.list_messages(conversation_id)
+        messages = await self.repository.list_messages(conversation_id, user_id=str(user["id"]))
         conversation = {
             **conversation,
             "message_count": len(messages),
