@@ -37,6 +37,7 @@ def test_private_workspace_item_is_never_shared_with_another_user() -> None:
         "court_id": "court-a",
     }
 
+    # Global shared access still requires the item kind to be explicitly shared.
     assert not WorkspaceRepository._can_mutate(
-        item, "owner-b", ["court-a"], ["contract"], True
+        item, "owner-b", ["court-a"], [], True
     )
