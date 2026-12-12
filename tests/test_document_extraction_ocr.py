@@ -191,3 +191,21 @@ class TestGeminiVisionFallback:
 
         assert extraction._ocr_available() is False
         assert extraction.ocr_status()["available"] is False
+
+    def test_gemini_reads_a_scanned_pdf_page(self, monkeypatch):
+        from app.core.config import settings
+        from app.services import document_extraction as extraction
+
+        monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+        monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
+        monkeypatch.setattr(
+            extraction, "_gemini_ocr_image", lambda image: ARABIC_FILING
+        )
+
+        data = TestPdfOcrFallback._pdf("", with_scan=True)
+        result = extraction.extract_from_bytes("gemini-scan.pdf", data)
+
+        assert result.ok is True
+        assert result.used_ocr is True
+        assert "المحكمة الابتدائية التجارية" in result.text
+        assert result.pages[0].method == "ocr"
