@@ -206,7 +206,7 @@ class WorkspaceRepository:
             or bool(item.get("court_id") and str(item["court_id"]) in scope.court_ids)
         )
 
-    async def update_authorized(self, item_id: str, user_id: str, **changes: Any) -> dict[str, Any]:
+    async def update_authorized(self, item_id: str, user_id: str, *, user_context: dict[str, Any], **changes: Any) -> dict[str, Any]:
         if self.persistent:
             async with database.transaction() as conn:
                 item, user, scope, case = await self._locked_authorization(conn, item_id, user_id)
@@ -222,8 +222,11 @@ class WorkspaceRepository:
                     _jsonable(changes["payload"]) if changes.get("payload") is not None else None,
                 )
                 return dict(row)
+        from app.core.case_access import build_scope
+        from app.db.repositories import case_repository
         item = self._items.get(str(item_id))
-        if item is None or str(item.get("owner_id")) != str(user_id):
+        case = await case_repository.get_case(str(item["case_id"])) if item and item.get("case_id") else None
+        if item is None or not self._authorized(item, user_context, build_scope(user_context), case):
             raise NotFoundError("العنصر غير موجود")
         for field in ("title", "status", "scheduled_at", "body", "payload"):
             if changes.get(field) is not None:
@@ -231,7 +234,7 @@ class WorkspaceRepository:
         item["updated_at"] = _now()
         return dict(item)
 
-    async def delete_authorized(self, item_id: str, user_id: str) -> None:
+    async def delete_authorized(self, item_id: str, user_id: str, *, user_context: dict[str, Any]) -> None:
         if self.persistent:
             async with database.transaction() as conn:
                 item, user, scope, case = await self._locked_authorization(conn, item_id, user_id)
@@ -242,8 +245,11 @@ class WorkspaceRepository:
                     uuid.UUID(str(item_id)),
                 )
             return
+        from app.core.case_access import build_scope
+        from app.db.repositories import case_repository
         item = self._items.get(str(item_id))
-        if item is None or str(item.get("owner_id")) != str(user_id):
+        case = await case_repository.get_case(str(item["case_id"])) if item and item.get("case_id") else None
+        if item is None or not self._authorized(item, user_context, build_scope(user_context), case):
             raise NotFoundError("العنصر غير موجود")
         self._items.pop(str(item_id), None)
 
