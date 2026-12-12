@@ -315,6 +315,35 @@ async def test_assistant_grounds_answer_and_keeps_conversation(
     assert roles.count("assistant") == 2
 
 
+async def test_assistant_rejects_case_outside_users_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.errors import NotFoundError
+    from app.db.repositories import case_repository
+
+    calls: list[dict] = []
+
+    async def _hidden_case(case_id: str, *, scope):
+        calls.append({"case_id": case_id, "scope": scope})
+        return None
+
+    monkeypatch.setattr(case_repository, "get_case", _hidden_case)
+
+    with pytest.raises(NotFoundError, match="القضية غير موجودة"):
+        await assistant_service.ask(
+            user={
+                "id": str(uuid.uuid4()),
+                "username": "assistant_case_scope",
+                "role": Role.LAWYER,
+            },
+            question="ما الوضع القانوني للقضية؟",
+            case_id=str(uuid.uuid4()),
+        )
+
+    assert len(calls) == 1
+    assert calls[0]["scope"] is not None
+
+
 async def test_assistant_conversation_is_private_between_users(
     client: httpx.AsyncClient, seeded_store
 ) -> None:
