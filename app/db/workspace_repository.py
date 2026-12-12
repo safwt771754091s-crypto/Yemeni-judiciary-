@@ -134,36 +134,62 @@ class WorkspaceRepository:
         rows.sort(key=lambda r: r.get("scheduled_at") or r["created_at"], reverse=True)
         return [dict(r) for r in rows[offset:offset + limit]]
 
-    async def update(self, item_id: str, **changes: Any) -> dict[str, Any]:
-        if await self.get(item_id) is None:
-            raise NotFoundError("العنصر غير موجود")
+    async def update(
+        self, item_id: str, *, owner_id: str, court_ids: list[str],
+        shared_kinds: list[str], include_all_shared: bool = False, **changes: Any
+    ) -> dict[str, Any]:
         if self.persistent:
             row = await database.fetchrow(
                 "update portal_workspace_items set "
                 "title = coalesce($2, title), status = coalesce($3, status), "
                 "scheduled_at = coalesce($4, scheduled_at), body = coalesce($5, body), "
                 "payload = coalesce($6::jsonb, payload) "
-                "where id = $1 returning *",
+                "where id = $1 and (owner_id = $7 or "
+                "(kind = any($8::text[]) and ($9::boolean or court_id = any($10::uuid[])))) "
+                "returning *",
                 uuid.UUID(str(item_id)), changes.get("title"), changes.get("status"),
                 changes.get("scheduled_at"), changes.get("body"),
                 _jsonable(changes["payload"]) if changes.get("payload") is not None else None,
+                uuid.UUID(str(owner_id)), shared_kinds, include_all_shared,
+                [uuid.UUID(str(c)) for c in court_ids],
             )
+            if row is None:
+                raise NotFoundError("العنصر غير موجود")
             return dict(row)
-        stored = self._items[str(item_id)]
+        stored = self._items.get(str(item_id))
+        if stored is None or not self._can_mutate(stored, owner_id, court_ids, shared_kinds, include_all_shared):
+            raise NotFoundError("العنصر غير موجود")
         for field in ("title", "status", "scheduled_at", "body", "payload"):
             if changes.get(field) is not None:
                 stored[field] = changes[field]
         stored["updated_at"] = _now()
         return dict(stored)
 
-    async def delete(self, item_id: str) -> None:
-        if await self.get(item_id) is None:
-            raise NotFoundError("العنصر غير موجود")
+    @staticmethod
+    def _can_mutate(item: dict[str, Any], owner_id: str, court_ids: list[str],
+                    shared_kinds: list[str], include_all_shared: bool) -> bool:
+        if str(item.get("owner_id")) == str(owner_id):
+            return True
+        return (item.get("kind") in shared_kinds and
+                (include_all_shared or str(item.get("court_id") or "") in {str(c) for c in court_ids}))
+
+    async def delete(
+        self, item_id: str, *, owner_id: str, court_ids: list[str],
+        shared_kinds: list[str], include_all_shared: bool = False
+    ) -> None:
         if self.persistent:
-            await database.execute(
-                "delete from portal_workspace_items where id = $1", uuid.UUID(str(item_id))
+            result = await database.execute(
+                "delete from portal_workspace_items where id = $1 and (owner_id = $2 or "
+                "(kind = any($3::text[]) and ($4::boolean or court_id = any($5::uuid[]))))",
+                uuid.UUID(str(item_id)), uuid.UUID(str(owner_id)), shared_kinds,
+                include_all_shared, [uuid.UUID(str(c)) for c in court_ids],
             )
+            if not result.endswith(" 1"):
+                raise NotFoundError("العنصر غير موجود")
         else:
+            item = self._items.get(str(item_id))
+            if item is None or not self._can_mutate(item, owner_id, court_ids, shared_kinds, include_all_shared):
+                raise NotFoundError("العنصر غير موجود")
             self._items.pop(str(item_id), None)
 
     def reset(self) -> None:
