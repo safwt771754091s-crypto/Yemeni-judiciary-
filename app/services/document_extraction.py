@@ -108,16 +108,15 @@ def ocr_status() -> dict[str, object]:
     engines: list[str] = []
     version = None
     languages: list[str] = []
-    try:
-        import pytesseract
+    if _tesseract_available():
+        try:
+            import pytesseract
 
-        version = str(pytesseract.get_tesseract_version())
-        languages = sorted(pytesseract.get_languages(config="") or [])
-        wanted = [lang.strip() for lang in settings.ocr_languages.split("+") if lang.strip()]
-        if not [lang for lang in wanted if lang not in languages]:
+            version = str(pytesseract.get_tesseract_version())
+            languages = sorted(pytesseract.get_languages(config="") or [])
             engines.append("tesseract")
-    except Exception:
-        pass
+        except Exception:
+            pass
     if _gemini_available():
         engines.append("gemini-vision")
     return {
