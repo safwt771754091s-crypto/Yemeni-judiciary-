@@ -315,6 +315,44 @@ async def test_assistant_grounds_answer_and_keeps_conversation(
     assert roles.count("assistant") == 2
 
 
+async def test_assistant_conversation_is_private_between_users(
+    client: httpx.AsyncClient, seeded_store
+) -> None:
+    owner_token = await _make_token(client, "assistant_owner", Role.LAWYER)
+    other_token = await _make_token(client, "assistant_other", Role.LAWYER)
+
+    created = await client.post(
+        "/api/v1/assistant/ask",
+        headers=_auth(owner_token),
+        json={"question": "ما حكم الالتزام التعاقدي؟"},
+    )
+    assert created.status_code == 200, created.text
+    conversation_id = created.json()["conversation_id"]
+
+    foreign_detail = await client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=_auth(other_token),
+    )
+    assert foreign_detail.status_code == 404
+
+    foreign_follow_up = await client.post(
+        "/api/v1/assistant/ask",
+        headers=_auth(other_token),
+        json={
+            "question": "اعرض سياق المحادثة السابقة",
+            "conversation_id": conversation_id,
+        },
+    )
+    assert foreign_follow_up.status_code == 404
+
+    owner_detail = await client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=_auth(owner_token),
+    )
+    assert owner_detail.status_code == 200
+    assert len(owner_detail.json()["messages"]) == 2
+
+
 # --------------------------------------------------------------------------- #
 # Admin monitoring
 # --------------------------------------------------------------------------- #
