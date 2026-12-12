@@ -134,6 +134,119 @@ class WorkspaceRepository:
         rows.sort(key=lambda r: r.get("scheduled_at") or r["created_at"], reverse=True)
         return [dict(r) for r in rows[offset:offset + limit]]
 
+    
+    async def _locked_authorization(self, conn: Any, item_id: str, user_id: str):
+        """Lock current authorization inputs and return (item, user, scope).
+
+        Lock order is user -> workspace item -> linked case. Account permission
+        changes and case reassignment therefore serialize with this write.
+        """
+        from app.core.case_access import build_scope
+        from app.core.permissions import Role
+
+        user_row = await conn.fetchrow(
+            "select id, role, permissions, court_id, is_active "
+            "from platform_users where id = $1 for update",
+            uuid.UUID(str(user_id)),
+        )
+        if not user_row or not user_row["is_active"]:
+            raise NotFoundError("العنصر غير موجود")
+        user = dict(user_row)
+        user["id"] = str(user["id"])
+        if user.get("court_id"):
+            court = await conn.fetchrow(
+                "select name_ar from courts where id = $1 for share",
+                user["court_id"],
+            )
+            user["courts"] = [court["name_ar"]] if court else []
+        item_row = await conn.fetchrow(
+            "select * from portal_workspace_items where id = $1 for update",
+            uuid.UUID(str(item_id)),
+        )
+        if not item_row:
+            raise NotFoundError("العنصر غير موجود")
+        item = dict(item_row)
+        case = None
+        if item.get("case_id"):
+            case_row = await conn.fetchrow(
+                "select * from cases where id = $1 for update",
+                item["case_id"],
+            )
+            if not case_row:
+                raise NotFoundError("العنصر غير موجود")
+            case = dict(case_row)
+        scope = build_scope(user)
+        return item, user, scope, case
+
+    @staticmethod
+    def _authorized(item: dict[str, Any], user: dict[str, Any], scope: Any,
+                    case: dict[str, Any] | None) -> bool:
+        from app.core.permissions import has_permission
+
+        required = {
+            "session": "sessions.manage", "memo": "memos.review",
+            "contract": "contracts.draft", "investigation": "prosecution.manage",
+            "charge": "prosecution.manage", "note": "research.read",
+            "execution_file": "execution.manage", "execution_action": "execution.manage",
+            "registry_record": "registry.manage", "filing": "registry.manage",
+        }.get(item["kind"])
+        if not required or not has_permission(user["role"], required, user.get("permissions") or []):
+            return False
+        if item.get("case_id"):
+            return scope.allows(case)
+        if item["kind"] not in {
+            "session", "memo", "investigation", "charge", "execution_file",
+            "execution_action", "registry_record", "filing"
+        }:
+            return str(item["owner_id"]) == str(user["id"])
+        if scope.sees_every_case:
+            return True
+        return (
+            str(item["owner_id"]) == str(user["id"])
+            or bool(item.get("court_id") and str(item["court_id"]) in scope.court_ids)
+        )
+
+    async def update_authorized(self, item_id: str, user_id: str, **changes: Any) -> dict[str, Any]:
+        if self.persistent:
+            async with database.transaction() as conn:
+                item, user, scope, case = await self._locked_authorization(conn, item_id, user_id)
+                if not self._authorized(item, user, scope, case):
+                    raise NotFoundError("العنصر غير موجود")
+                row = await conn.fetchrow(
+                    "update portal_workspace_items set "
+                    "title = coalesce($2, title), status = coalesce($3, status), "
+                    "scheduled_at = coalesce($4, scheduled_at), body = coalesce($5, body), "
+                    "payload = coalesce($6::jsonb, payload) where id = $1 returning *",
+                    uuid.UUID(str(item_id)), changes.get("title"), changes.get("status"),
+                    changes.get("scheduled_at"), changes.get("body"),
+                    _jsonable(changes["payload"]) if changes.get("payload") is not None else None,
+                )
+                return dict(row)
+        item = self._items.get(str(item_id))
+        if item is None or str(item.get("owner_id")) != str(user_id):
+            raise NotFoundError("العنصر غير موجود")
+        for field in ("title", "status", "scheduled_at", "body", "payload"):
+            if changes.get(field) is not None:
+                item[field] = changes[field]
+        item["updated_at"] = _now()
+        return dict(item)
+
+    async def delete_authorized(self, item_id: str, user_id: str) -> None:
+        if self.persistent:
+            async with database.transaction() as conn:
+                item, user, scope, case = await self._locked_authorization(conn, item_id, user_id)
+                if not self._authorized(item, user, scope, case):
+                    raise NotFoundError("العنصر غير موجود")
+                await conn.execute(
+                    "delete from portal_workspace_items where id = $1",
+                    uuid.UUID(str(item_id)),
+                )
+            return
+        item = self._items.get(str(item_id))
+        if item is None or str(item.get("owner_id")) != str(user_id):
+            raise NotFoundError("العنصر غير موجود")
+        self._items.pop(str(item_id), None)
+
     async def update(
         self, item_id: str, *, owner_id: str, court_ids: list[str],
         shared_kinds: list[str], include_all_shared: bool = False, **changes: Any
