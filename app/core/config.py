@@ -134,7 +134,7 @@ class Settings(BaseSettings):
     ocr_psm: int = 6
     # Gemini Vision is the serverless OCR fallback when Tesseract is unavailable.
     gemini_api_key: str | None = None
-    gemini_ocr_model: str = "gemini-2.5-flash"
+    gemini_ocr_model: str = "gemini-3.8-flash"
     gemini_ocr_timeout_seconds: float = 45.0
     # A PDF page whose embedded text layer yields fewer characters than this is
     # re-read with OCR (typical of scanned filings).
