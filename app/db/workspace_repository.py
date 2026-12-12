@@ -134,7 +134,7 @@ class WorkspaceRepository:
         rows.sort(key=lambda r: r.get("scheduled_at") or r["created_at"], reverse=True)
         return [dict(r) for r in rows[offset:offset + limit]]
 
-    
+
     async def _locked_authorization(self, conn: Any, item_id: str, user_id: str):
         """Lock current authorization inputs and return (item, user, scope).
 
@@ -142,7 +142,6 @@ class WorkspaceRepository:
         changes and case reassignment therefore serialize with this write.
         """
         from app.core.case_access import build_scope
-        from app.core.permissions import Role
 
         user_row = await conn.fetchrow(
             "select id, role, permissions, court_id, is_active "
