@@ -43,8 +43,12 @@ async def health() -> dict:
 @router.get("/health/ready", summary="فحص الجاهزية والاعتماديات")
 async def readiness() -> dict:
     db_ok = await database.healthy()
+    # Readiness must never report success for an in-memory or unconfigured store.
+    # Liveness remains available at /health; deployments should fail readiness
+    # until the durable PostgreSQL dependency is configured and reachable.
+    ready = settings.database_enabled and db_ok
     return {
-        "status": "ready" if db_ok or not settings.database_enabled else "degraded",
+        "status": "ready" if ready else ("degraded" if settings.database_enabled else "not_ready"),
         "database": {
             "configured": settings.database_enabled,
             "connected": db_ok,
