@@ -136,6 +136,7 @@ def _gemini_ocr_image(image: object) -> str:
     import json
     import urllib.error
     import urllib.request
+
     from PIL import Image
 
     if not settings.gemini_api_key:
