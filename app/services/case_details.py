@@ -374,12 +374,12 @@ class CaseDetailsExtractor:
             return None
         # OCR often flattens party labels and the next role onto one line.
         value = re.split(
-            r"\\s+(?:ضد|مقابل|وكيل|وكيلة|وكيلته|وكيله|محامي|محامية|"
-            r"المدعى\\s*عليه|المدعي|الموضوع|بشأن)\\b",
+            r"\s+(?:ضد|مقابل|وكيل|وكيلة|وكيلته|وكيله|محامي|محامية|"
+            r"المدعى\s*عليه|المدعي|الموضوع|بشأن)\b",
             value,
             maxsplit=1,
         )[0]
-        value = re.sub(r"\\s+", " ", value).strip(" :،,؛.-")
+        value = re.sub(r"\s+", " ", value).strip(" :،,؛.-")
         return value if 2 <= len(value) <= 100 else None
 
     @staticmethod
@@ -523,11 +523,15 @@ class CaseDetailsExtractor:
         # Find the earliest matching section, then cut its body at the next
         # heading anywhere in the OCR stream. OCR frequently flattens an entire
         # page into one line, so line-start-only boundaries are insufficient.
-        marker_hits = [
-            (text.find(marker), marker)
-            for marker in markers
-            if text.find(marker) >= 0
-        ]
+        marker_hits = []
+        for candidate_marker in markers:
+            match = re.search(
+                r"(?<![\\u0621-\\u064A])" + re.escape(candidate_marker)
+                + r"(?![\\u0621-\\u064A])",
+                text,
+            )
+            if match:
+                marker_hits.append((match.start(), candidate_marker))
         if not marker_hits:
             return items
         marker_index, marker = min(marker_hits, key=lambda hit: hit[0])
