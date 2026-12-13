@@ -400,7 +400,11 @@ class CaseDetailsExtractor:
             window = text[max(0, match.start() - 24) : match.start() + 24]
             if party not in window:
                 continue
-            value = _REPRESENTATIVE_STOP_RE.sub("", match.group(1)).strip(" .:،,؛")
+            title = match.group(1) or ""
+            name = match.group(2)
+            value = _REPRESENTATIVE_STOP_RE.sub("", name).strip(" .:،,؛")
+            if title:
+                value = f"{title} {value}"
             value = re.sub(r"\s+", " ", value)
             if 2 <= len(value) <= 60 and not any(
                 word in value for word in ("المدعي", "المدعى عليه", "الدعوى", "وكالة")
@@ -524,7 +528,10 @@ class CaseDetailsExtractor:
         # heading anywhere in the OCR stream. OCR frequently flattens an entire
         # page into one line, so line-start-only boundaries are insufficient.
         marker_hits = []
-        for candidate_marker in markers:
+        candidate_markers = markers
+        if markers is DEFENCE_MARKERS:
+            candidate_markers = (*markers, "مذكرة الدفاع", "مذكرة المدعى عليه", "مذكرة دفاع")
+        for candidate_marker in candidate_markers:
             match = re.search(
                 r"(?<![\u0621-\u064A])" + re.escape(candidate_marker)
                 + r"(?![\u0621-\u064A])",
