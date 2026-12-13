@@ -116,16 +116,17 @@ class AssistantRepository:
         return sum(1 for c in self._conversations.values() if c["user_id"] == str(user_id))
 
     async def touch_conversation(
-        self, conversation_id: str, *, title: str | None = None
+        self, conversation_id: str, *, user_id: str, title: str | None = None
     ) -> None:
         if self.persistent:
             await database.execute(
                 "update assistant_conversations set updated_at = now(), "
-                "title = coalesce($2, title) where id = $1",
+                "title = coalesce($3, title) where id = $1 and user_id = $2",
                 uuid.UUID(str(conversation_id)),
+                uuid.UUID(str(user_id)),
                 title,
             )
-        elif conversation_id in self._conversations:
+        elif conversation_id in self._conversations and self._conversations[conversation_id]["user_id"] == str(user_id):
             self._conversations[conversation_id]["updated_at"] = _now()
             if title is not None:
                 self._conversations[conversation_id]["title"] = title
@@ -150,6 +151,7 @@ class AssistantRepository:
         *,
         role: str,
         content: str,
+        user_id: str,
         citations: list[dict[str, Any]] | None = None,
         grounding_score: float | None = None,
         model: str | None = None,
@@ -161,7 +163,8 @@ class AssistantRepository:
                 "insert into assistant_messages "
                 "(conversation_id, role, content, citations, grounding_score, model, "
                 " provider, needs_review) "
-                "values ($1, $2, $3, $4::jsonb, $5, $6, $7, $8) returning *",
+                "select $1, $2, $3, $4::jsonb, $5, $6, $7, $8 "
+                "where exists (select 1 from assistant_conversations where id = $1 and user_id = $9) returning *",
                 uuid.UUID(str(conversation_id)),
                 role,
                 content,
@@ -170,9 +173,15 @@ class AssistantRepository:
                 model,
                 provider,
                 needs_review,
+                uuid.UUID(str(user_id)),
             )
+            if row is None:
+                raise NotFoundError("المحادثة غير موجودة")
             return dict(row)
         message_id = str(uuid.uuid4())
+        conversation = self._conversations.get(str(conversation_id))
+        if not conversation or conversation["user_id"] != str(user_id):
+            raise NotFoundError("المحادثة غير موجودة")
         record = {
             "id": message_id,
             "conversation_id": str(conversation_id),
@@ -189,25 +198,30 @@ class AssistantRepository:
         return dict(record)
 
     async def list_messages(
-        self, conversation_id: str, *, limit: int = 100, offset: int = 0
+        self, conversation_id: str, *, user_id: str, limit: int = 100, offset: int = 0
     ) -> list[dict[str, Any]]:
         if self.persistent:
             rows = await database.fetch(
-                "select * from assistant_messages where conversation_id = $1 "
-                "order by created_at asc limit $2 offset $3",
+                "select m.* from assistant_messages m join assistant_conversations c "
+                "on c.id = m.conversation_id where m.conversation_id = $1 and c.user_id = $2 "
+                "order by m.created_at asc limit $3 offset $4",
                 uuid.UUID(str(conversation_id)),
+                uuid.UUID(str(user_id)),
                 limit,
                 offset,
             )
             return [dict(r) for r in rows]
+        conversation = self._conversations.get(str(conversation_id))
+        if not conversation or conversation["user_id"] != str(user_id):
+            return []
         rows = list(self._messages.get(str(conversation_id), []))
         return rows[offset : offset + limit]
 
     async def recent_history(
-        self, conversation_id: str, *, limit: int = 8
+        self, conversation_id: str, *, user_id: str, limit: int = 8
     ) -> list[dict[str, Any]]:
         """The most recent turns, oldest first, for the reasoning context."""
-        messages = await self.list_messages(conversation_id, limit=1000)
+        messages = await self.list_messages(conversation_id, user_id=user_id, limit=1000)
         return messages[-limit:]
 
     def reset(self) -> None:
