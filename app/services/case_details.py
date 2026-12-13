@@ -295,8 +295,12 @@ class CaseDetailsExtractor:
         details.court_name = self._first(COURT_PATTERNS, western, clean=True)
         details.case_number = self._first(CASE_NUMBER_PATTERNS, western, clean=True)
         details.hearing_date = self._first_date(working)
-        details.plaintiff_name = self._first(PLAINTIFF_PATTERNS, working, clean=True)
-        details.defendant_name = self._first(DEFENDANT_PATTERNS, working, clean=True)
+        details.plaintiff_name = self._clean_party_name(
+            self._first(PLAINTIFF_PATTERNS, working, clean=True)
+        )
+        details.defendant_name = self._clean_party_name(
+            self._first(DEFENDANT_PATTERNS, working, clean=True)
+        )
         details.subject_matter = self._first(SUBJECT_PATTERNS, working, clean=True)
         details.judge_name = self._first(
             (r"(?:القاضي|رئيس المحكمة|القاضى)\s*[:：]?\s*([^\n،,]{3,60})",), working, clean=True
@@ -363,6 +367,20 @@ class CaseDetailsExtractor:
                 if 1 < len(value) <= 200:
                     return value
         return None
+
+    @staticmethod
+    def _clean_party_name(value: str | None) -> str | None:
+        if not value:
+            return None
+        # OCR often flattens party labels and the next role onto one line.
+        value = re.split(
+            r"\\s+(?:ضد|مقابل|وكيل|وكيلة|وكيلته|وكيله|محامي|محامية|"
+            r"المدعى\\s*عليه|المدعي|الموضوع|بشأن)\\b",
+            value,
+            maxsplit=1,
+        )[0]
+        value = re.sub(r"\\s+", " ", value).strip(" :،,؛.-")
+        return value if 2 <= len(value) <= 100 else None
 
     @staticmethod
     def _first_date(text: str) -> str | None:
