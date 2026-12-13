@@ -541,6 +541,7 @@ class CaseDetailsExtractor:
             r"تعقيب\s+(?:المدعي|المدعية|المدعى\s*عليه)",
             r"وكالة\s+(?:المدعي|المدعية|المدعى\s*عليه)",
             r"(?:المرفقات|قائمة\s+المستندات|المستندات\s+المؤيدة|الأدلة|محضر\s+(?:الجلسة|جلسة))",
+            *(re.escape(boundary).replace(r"\ ", r"\s+") for boundary in document_boundaries),
             *(re.escape(sm) for sm in stop_markers),
         )
         cuts = [
