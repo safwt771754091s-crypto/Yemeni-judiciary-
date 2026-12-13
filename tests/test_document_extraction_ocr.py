@@ -160,3 +160,52 @@ class TestPdfOcrFallback:
         assert page.method == "unreadable"
         assert page.text == ""
         assert any("تعذّرت قراءة الصفحات" in w for w in result.warnings)
+
+
+
+class TestGeminiVisionFallback:
+    def test_gemini_is_used_when_tesseract_is_missing(self, monkeypatch):
+        from app.core.config import settings
+        from app.services import document_extraction as extraction
+
+        monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+        monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
+        monkeypatch.setattr(
+            extraction,
+            "_gemini_ocr_image",
+            lambda image: "المحكمة الابتدائية - حكم مدني",
+        )
+
+        assert extraction._ocr_available() is True
+        assert extraction._ocr_image(object()) == "المحكمة الابتدائية - حكم مدني"
+        status = extraction.ocr_status()
+        assert status["available"] is True
+        assert "gemini-vision" in status["engines"]
+
+    def test_gemini_is_not_claimed_without_a_key(self, monkeypatch):
+        from app.core.config import settings
+        from app.services import document_extraction as extraction
+
+        monkeypatch.setattr(settings, "gemini_api_key", None)
+        monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
+
+        assert extraction._ocr_available() is False
+        assert extraction.ocr_status()["available"] is False
+
+    def test_gemini_reads_a_scanned_pdf_page(self, monkeypatch):
+        from app.core.config import settings
+        from app.services import document_extraction as extraction
+
+        monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+        monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
+        monkeypatch.setattr(
+            extraction, "_gemini_ocr_image", lambda image: ARABIC_FILING
+        )
+
+        data = TestPdfOcrFallback._pdf("", with_scan=True)
+        result = extraction.extract_from_bytes("gemini-scan.pdf", data)
+
+        assert result.ok is True
+        assert result.used_ocr is True
+        assert "المحكمة الابتدائية التجارية" in result.text
+        assert result.pages[0].method == "ocr"

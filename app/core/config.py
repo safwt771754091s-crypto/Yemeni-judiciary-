@@ -132,6 +132,10 @@ class Settings(BaseSettings):
     ocr_languages: str = "ara+eng"
     ocr_dpi: int = 300
     ocr_psm: int = 6
+    # Gemini Vision is the serverless OCR fallback when Tesseract is unavailable.
+    gemini_api_key: str | None = None
+    gemini_ocr_model: str = "gemini-3.8-flash"
+    gemini_ocr_timeout_seconds: float = 45.0
     # A PDF page whose embedded text layer yields fewer characters than this is
     # re-read with OCR (typical of scanned filings).
     pdf_text_min_chars: int = 80
@@ -233,6 +237,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "llm_api_key",
+        "gemini_api_key",
         "n8n_hmac_secret",
         "owner_email",
         "app_base_url",
@@ -278,6 +283,7 @@ class Settings(BaseSettings):
         per-instance in-memory store and every account disappears on a cold
         start.
         """
+        self.gemini_api_key = self.gemini_api_key or os.environ.get("GOOGLE_API_KEY") or None
         for name in (
             "NEON_DATABASE_URL",
             "DATABASE_URL",

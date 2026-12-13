@@ -86,40 +86,125 @@ def _tesseract_available() -> bool:
         import pytesseract
 
         pytesseract.get_tesseract_version()
-        return True
+        languages = set(pytesseract.get_languages(config="") or [])
+        wanted = {lang.strip() for lang in settings.ocr_languages.split("+") if lang.strip()}
+        return wanted.issubset(languages)
     except Exception:  # pragma: no cover - depends on the host image
         return False
 
 
-def ocr_status() -> dict[str, object]:
-    """Report OCR readiness so /health/ready can surface a missing engine."""
-    if not settings.ocr_enabled:
-        return {"enabled": False, "available": False, "languages": []}
-    try:
-        import pytesseract
+def _gemini_available() -> bool:
+    return bool(settings.gemini_api_key)
 
-        version = str(pytesseract.get_tesseract_version())
-        languages = sorted(pytesseract.get_languages(config="") or [])
-    except Exception as exc:
-        return {"enabled": True, "available": False, "error": str(exc), "languages": []}
-    wanted = [lang.strip() for lang in settings.ocr_languages.split("+") if lang.strip()]
+
+def _ocr_available() -> bool:
+    return settings.ocr_enabled and (_tesseract_available() or _gemini_available())
+
+
+def ocr_status() -> dict[str, object]:
+    """Report whether a real OCR engine is ready in this deployment."""
+    if not settings.ocr_enabled:
+        return {"enabled": False, "available": False, "engines": [], "languages": []}
+    engines: list[str] = []
+    version = None
+    languages: list[str] = []
+    if _tesseract_available():
+        try:
+            import pytesseract
+
+            version = str(pytesseract.get_tesseract_version())
+            languages = sorted(pytesseract.get_languages(config="") or [])
+            engines.append("tesseract")
+        except Exception:
+            pass
+    if _gemini_available():
+        engines.append("gemini-vision")
     return {
         "enabled": True,
-        "available": True,
+        "available": bool(engines),
+        "engines": engines,
         "version": version,
         "languages": languages,
-        "missing_languages": [lang for lang in wanted if lang not in languages],
+        "provider": engines[0] if engines else None,
+        "error": None if engines else "لا يوجد محرّك OCR جاهز: ثبّت Tesseract مع ara أو اضبط GEMINI_API_KEY.",
     }
 
 
-def _ocr_image(image: object) -> str:
-    """Run Tesseract over a PIL image, returning the raw recognised text."""
-    import pytesseract
+def _gemini_ocr_image(image: object) -> str:
+    """Transcribe a scanned court page with Gemini Vision (server-side only)."""
+    import base64
+    import json
+    import urllib.error
+    import urllib.request
 
-    config = f"--psm {settings.ocr_psm}"
-    return pytesseract.image_to_string(
-        image, lang=settings.ocr_languages, config=config
+    from PIL import Image
+
+    if not settings.gemini_api_key:
+        raise RuntimeError("Gemini OCR is not configured")
+    prepared = image.convert("RGB") if getattr(image, "mode", "RGB") != "RGB" else image.copy()
+    prepared.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
+    buffer = io.BytesIO()
+    prepared.save(buffer, format="JPEG", quality=88, optimize=True)
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    prompt = (
+        "اقرأ هذه الصفحة من مستند قضائي يمني وانسخ النص العربي حرفياً قدر الإمكان. "
+        "حافظ على ترتيب الأسطر والأرقام والتواريخ وأرقام المواد وأسماء الأطراف. "
+        "لا تلخص ولا تستنتج ولا تضف أي كلمة غير ظاهرة. ضع [غير مقروء] فقط عند تعذر "
+        "تمييز جزء من النص. أعد النص المستخرج فقط."
     )
+    payload = {
+        "contents": [{
+            "parts": [
+                {"text": prompt},
+                {"inline_data": {"mime_type": "image/jpeg", "data": encoded}},
+            ]
+        }],
+        "generationConfig": {"temperature": 0, "maxOutputTokens": 8192},
+    }
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{settings.gemini_ocr_model}:generateContent"
+    )
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": settings.gemini_api_key,
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=settings.gemini_ocr_timeout_seconds) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        # Never include the request URL or key in logs/errors.
+        raise RuntimeError(f"Gemini Vision OCR returned HTTP {exc.code}") from None
+    candidates = result.get("candidates") or []
+    parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
+    text = "\n".join(str(part.get("text", "")) for part in parts if part.get("text"))
+    if not text.strip():
+        raise RuntimeError("Gemini Vision OCR returned no text")
+    return text
+
+
+def _ocr_image(image: object) -> str:
+    """Prefer local Arabic Tesseract; use Gemini Vision when unavailable/failing."""
+    if _tesseract_available():
+        try:
+            import pytesseract
+
+            config = f"--psm {settings.ocr_psm}"
+            text = pytesseract.image_to_string(
+                image, lang=settings.ocr_languages, config=config
+            )
+            if _letter_count(text) >= settings.pdf_text_min_chars:
+                return text
+        except Exception as exc:
+            logger.warning("Tesseract OCR failed; trying Gemini Vision", extra={"error": str(exc)})
+    if _gemini_available():
+        return _gemini_ocr_image(image)
+    raise RuntimeError("لا يوجد محرّك OCR متاح على الخادم")
 
 
 def _clean_page_text(text: str) -> str:
@@ -232,7 +317,7 @@ def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
             page = document.load_page(index)
             text = _clean_page_text(page.get_text("text") or "")
             method = "text"
-            if not usable_text(text) and settings.ocr_enabled and _tesseract_available():
+            if not usable_text(text) and _ocr_available():
                 ocr_text = _ocr_pdf_page(page, pymupdf)
                 if usable_text(ocr_text) or len(ocr_text) > len(text):
                     text, method = ocr_text, "ocr"
@@ -294,9 +379,9 @@ def _extract_image(data: bytes, result: ExtractionResult) -> None:
     if not settings.ocr_enabled:
         result.error = "خدمة التعرّف الضوئي (OCR) معطّلة؛ لا يمكن قراءة ملف صورة."
         return
-    if not _tesseract_available():
+    if not _ocr_available():
         result.error = (
-            "محرّك التعرّف الضوئي (Tesseract) غير مثبّت على الخادم؛ لا يمكن قراءة الصور."
+            "لا يوجد محرّك OCR جاهز على الخادم؛ يلزم Tesseract مع اللغة العربية أو GEMINI_API_KEY."
         )
         return
     from PIL import Image
