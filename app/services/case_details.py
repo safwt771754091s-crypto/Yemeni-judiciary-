@@ -81,13 +81,13 @@ _WRITTEN_DATE_RE = re.compile(
     r"[0-9\u0660-\u0669]{2,4}\s*(?:هـ|هجرية|ميلادية|م))"
 )
 _REPRESENTATIVE_RE = re.compile(
-    r"(?:وكيل|وكيلة|محامي|محامية)\\s+(?:المدعي|المدعية|المدعى\\s*عليه|مدعي|مدعى\\s*عليه)\\s*[:：]?\\s*"
-    r"(?:الأستاذة?|المحامي[ة]?|المستشار)\\s*([^\\n،,؛.]{2,60})",
+    r"(?:وكيل|وكيلة|محامي|محامية)\s+(?:المدعي|المدعية|المدعى\s*عليه|مدعي|مدعى\s*عليه)\s*[:：]?\s*"
+    r"(?:الأستاذة?|المحامي[ة]?|المستشار)\s*([^\n،,؛.]{2,60})",
     re.IGNORECASE,
 )
 _REPRESENTATIVE_STOP_RE = re.compile(
-    r"\\s+(?:بشأن|وذلك|المخول|المخوّلة|بموجب|لرفع|في\\s+الدعوى|"
-    r"واستلام|دون\\s+صلح|ولا\\s+يحق|على\\s+أن)\\b.*$"
+    r"\s+(?:بشأن|وذلك|المخول|المخوّلة|بموجب|لرفع|في\s+الدعوى|"
+    r"واستلام|دون\s+صلح|ولا\s+يحق|على\s+أن)\b.*$"
 )
 _WITNESS_RE = re.compile(r"(?:شاهد|الشهود|شهادة)\s*[:：]?\s*([^\n]{3,120})")
 
@@ -376,7 +376,7 @@ class CaseDetailsExtractor:
             if party not in window:
                 continue
             value = _REPRESENTATIVE_STOP_RE.sub("", match.group(1)).strip(" .:،,؛")
-            value = re.sub(r"\\s+", " ", value)
+            value = re.sub(r"\s+", " ", value)
             if 2 <= len(value) <= 60 and not any(
                 word in value for word in ("المدعي", "المدعى عليه", "الدعوى", "وكالة")
             ):
@@ -485,7 +485,7 @@ class CaseDetailsExtractor:
                 candidate = line.lstrip(" :：").strip(" .-–—•\t")
                 if any(candidate.startswith(sm) for sm in stop_markers):
                     break
-                compact = re.sub(r"\\s+", " ", candidate)
+                compact = re.sub(r"\s+", " ", candidate)
                 if any(compact.startswith(boundary) for boundary in document_boundaries):
                     break
                 if compact.startswith(("بموجب الوكالة", "وبموجب الوكالة", "صلاحيات الوكيل")):
