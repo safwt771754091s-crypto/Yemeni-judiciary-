@@ -27,7 +27,8 @@ permissions:
 jobs:
   create_neon_branch:
     name: Create Neon branch
-    if: github.event.action != 'closed'
+    # Database preview branches are intentionally disabled; CI runs against code only.
+    if: false
     runs-on: ubuntu-latest
     outputs:
       db_url_pooled: ${{ steps.create_branch.outputs.db_url_pooled }}
