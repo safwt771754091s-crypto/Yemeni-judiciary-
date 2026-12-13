@@ -81,7 +81,14 @@ _WRITTEN_DATE_RE = re.compile(
     r"[0-9\u0660-\u0669]{2,4}\s*(?:هـ|هجرية|ميلادية|م))"
 )
 _REPRESENTATIVE_RE = re.compile(
-    r"(?:وكيل|محامي|محامي|وكالة|المحامي)\s*(?:ال)?(?:مدعي|مدعى عليه|المدعي|المدعى عليه)?\s*[:：]?\s*([^\n،,]{3,80})"
+    r"(?:وكيل|وكيلة|محامي|محامية)\s+(?:المدعي|المدعية|المدعى\s*عليه|مدعي|مدعى\s*عليه)\s*[:：]?\s*"
+    r"(?:(الأستاذة?)\s*)?(?:المحامي[ة]?\s*|المستشار\s*)?([^\n،,؛.]{2,60})",
+    re.IGNORECASE,
+)
+_REPRESENTATIVE_STOP_RE = re.compile(
+    r"\s+(?:بشأن|وذلك|المخول|المخوّلة|بموجب|لرفع|في\s+الدعوى|"
+    r"واستلام|دون\s+صلح|ولا\s+يحق|على\s+أن|الطلبات|الدفوع|"
+    r"مذكرة\s+(?:الدفاع|المدعي|المدعية|المدعى\s*عليه)|تعقيب\s+(?:المدعي|المدعية|المدعى\s*عليه))\b.*$"
 )
 _WITNESS_RE = re.compile(r"(?:شاهد|الشهود|شهادة)\s*[:：]?\s*([^\n]{3,120})")
 
@@ -289,8 +296,12 @@ class CaseDetailsExtractor:
         details.court_name = self._first(COURT_PATTERNS, western, clean=True)
         details.case_number = self._first(CASE_NUMBER_PATTERNS, western, clean=True)
         details.hearing_date = self._first_date(working)
-        details.plaintiff_name = self._first(PLAINTIFF_PATTERNS, working, clean=True)
-        details.defendant_name = self._first(DEFENDANT_PATTERNS, working, clean=True)
+        details.plaintiff_name = self._clean_party_name(
+            self._first(PLAINTIFF_PATTERNS, working, clean=True)
+        )
+        details.defendant_name = self._clean_party_name(
+            self._first(DEFENDANT_PATTERNS, working, clean=True)
+        )
         details.subject_matter = self._first(SUBJECT_PATTERNS, working, clean=True)
         details.judge_name = self._first(
             (r"(?:القاضي|رئيس المحكمة|القاضى)\s*[:：]?\s*([^\n،,]{3,60})",), working, clean=True
@@ -302,7 +313,14 @@ class CaseDetailsExtractor:
         details.defendant_representative = self._representative(working, "مدعى عليه")
 
         amount, currency = self._amount(western)
-        details.claim_value = amount
+        if self._has_amount_conflict(western):
+            details.claim_value = None
+            details.notes.append(
+                "توجد مبالغ رقمية وكتابية متعارضة في المستند؛ لم تُعتمد قيمة الدعوى آلياً "
+                "ويجب مطابقة مواضع المبالغ مع الأصل."
+            )
+        else:
+            details.claim_value = amount
         if currency:
             details.currency = currency
 
@@ -352,6 +370,20 @@ class CaseDetailsExtractor:
         return None
 
     @staticmethod
+    def _clean_party_name(value: str | None) -> str | None:
+        if not value:
+            return None
+        # OCR often flattens party labels and the next role onto one line.
+        value = re.split(
+            r"\s+(?:ضد|مقابل|وكيل|وكيلة|وكيلته|وكيله|محامي|محامية|"
+            r"المدعى\s*عليه|المدعي|الموضوع|بشأن)\b",
+            value,
+            maxsplit=1,
+        )[0]
+        value = re.sub(r"\s+", " ", value).strip(" :،,؛.-")
+        return value if 2 <= len(value) <= 100 else None
+
+    @staticmethod
     def _first_date(text: str) -> str | None:
         match = _NUMERIC_DATE_RE.search(text)
         if match:
@@ -363,12 +395,22 @@ class CaseDetailsExtractor:
 
     @staticmethod
     def _representative(text: str, party: str) -> str | None:
+        # Prefer an explicit role-bound label. A general "وكالة المدعي ..."
+        # clause often continues with powers and is not the lawyer's name.
         for match in _REPRESENTATIVE_RE.finditer(text):
-            window = text[max(0, match.start() - 40) : match.end()]
-            if party in window:
-                value = match.group(1).strip(" .:،,")
-                if 1 < len(value) <= 80:
-                    return value
+            window = text[max(0, match.start() - 24) : match.start() + 24]
+            if party not in window:
+                continue
+            title = match.group(1) or ""
+            name = match.group(2)
+            value = _REPRESENTATIVE_STOP_RE.sub("", name).strip(" .:،,؛")
+            if title:
+                value = f"{title} {value}"
+            value = re.sub(r"\s+", " ", value)
+            if 2 <= len(value) <= 60 and not any(
+                word in value for word in ("المدعي", "المدعى عليه", "الدعوى", "وكالة")
+            ):
+                return value
         return None
 
     @staticmethod
@@ -430,6 +472,26 @@ class CaseDetailsExtractor:
         return (best if best_score > 0 else None), currency
 
     @staticmethod
+    def _has_amount_conflict(text: str) -> bool:
+        """Flag inconsistent numeric and written amounts instead of choosing one."""
+        written = CaseDetailsExtractor._written_amount(text)
+        if written is None:
+            return False
+        for match in _AMOUNT_RE.finditer(text):
+            before = text[max(0, match.start() - 28):match.start()]
+            after = text[match.end():match.end() + 28]
+            if not any(marker in before or marker in after for marker in _MONEY_MARKERS):
+                continue
+            raw = match.group(1).replace(",", "")
+            try:
+                numeric = float(raw)
+            except ValueError:
+                continue
+            if numeric >= 1000 and abs(numeric - written) > max(1000, written * 0.01):
+                return True
+        return False
+
+    @staticmethod
     def _written_amount(text: str) -> float | None:
         """Parse a written-out amount such as "خمسة ملايين ريال"."""
         best: float | None = None
@@ -456,32 +518,63 @@ class CaseDetailsExtractor:
             for m in (*CLAIM_MARKERS, *DEFENCE_MARKERS, *FACTS_MARKERS, *CITATION_MARKERS)
             if m not in markers
         )
-        for marker in markers:
-            index = text.find(marker)
-            if index == -1:
+        # OCR may remove blank lines between separately titled pleadings.
+        document_boundaries = (
+            "مذكرة المدعي", "مذكرة المدعية", "مذكرة الدفاع", "مذكرة المدعى عليه",
+            "تعقيب المدعي", "تعقيب المدعية", "تعقيب المدعى عليه", "الوكالة",
+            "وكالة المدعي", "وكالة المدعى عليه", "المرفقات", "قائمة المستندات",
+            "الأدلة", "المستندات المؤيدة", "محضر الجلسة", "محضر جلسة",
+        )
+        # Find the earliest matching section, then cut its body at the next
+        # heading anywhere in the OCR stream. OCR frequently flattens an entire
+        # page into one line, so line-start-only boundaries are insufficient.
+        marker_hits = []
+        candidate_markers = markers
+        if markers is DEFENCE_MARKERS:
+            candidate_markers = (*markers, "مذكرة الدفاع", "مذكرة المدعى عليه", "مذكرة دفاع")
+        for candidate_marker in candidate_markers:
+            match = re.search(
+                r"(?<![\u0621-\u064A])" + re.escape(candidate_marker)
+                + r"(?![\u0621-\u064A])",
+                text,
+            )
+            if match:
+                marker_hits.append((match.start(), candidate_marker))
+        if not marker_hits:
+            return items
+        marker_index, marker = min(marker_hits, key=lambda hit: hit[0])
+        tail = text[marker_index + len(marker): marker_index + len(marker) + 3000]
+        boundary_patterns = (
+            r"مذكرة\s+(?:المدعي|المدعية|الدفاع|المدعى\s*عليه)",
+            r"تعقيب\s+(?:المدعي|المدعية|المدعى\s*عليه)",
+            r"وكالة\s+(?:المدعي|المدعية|المدعى\s*عليه)",
+            r"(?:المرفقات|قائمة\s+المستندات|المستندات\s+المؤيدة|الأدلة|محضر\s+(?:الجلسة|جلسة))",
+            *(re.escape(boundary).replace(r"\ ", r"\s+") for boundary in document_boundaries),
+            *(re.escape(sm) for sm in stop_markers),
+        )
+        cuts = [
+            match.start()
+            for pattern in boundary_patterns
+            if (match := re.search(pattern, tail))
+        ]
+        if cuts:
+            tail = tail[: min(cuts)]
+        for line in tail.split("\n"):
+            candidate = line.lstrip(" :：").strip(" .-–—•\t")
+            compact = re.sub(r"\s+", " ", candidate)
+            if not compact:
+                if items:
+                    break
                 continue
-            tail = text[index + len(marker) : index + len(marker) + 3000]
-            for line in tail.split("\n"):
-                # The marker's own separator ("الطلبات: ...") is not part of the item.
-                candidate = line.lstrip(" :：").strip(" .-–—•\t")
-                if any(candidate.startswith(sm) for sm in stop_markers):
-                    break
-                stripped = re.sub(r"^[0-9\u0660-\u0669]+\s*[\.\)\-–]\s*", "", candidate)
-                stripped = re.sub(r"^[-–—•]\s*", "", stripped)
-                if not stripped:
-                    if items:
-                        break
-                    continue
-                if _is_embedded_instruction(stripped):
-                    # A demand is what the plaintiff asks the court for. A line
-                    # addressed to the software is not a demand, and letting it
-                    # through would put it in the judgment preamble.
-                    continue
-                if 4 <= len(stripped) <= 400 and stripped not in items:
-                    items.append(stripped)
-                if len(items) >= 12:
-                    break
-            if items:
+            if compact.startswith(("بموجب الوكالة", "وبموجب الوكالة", "صلاحيات الوكيل")):
+                continue
+            stripped = re.sub(r"^[0-9\u0660-\u0669]+\s*[\.\)\-–]\s*", "", candidate)
+            stripped = re.sub(r"^[-–—•]\s*", "", stripped)
+            if _is_embedded_instruction(stripped):
+                continue
+            if 4 <= len(stripped) <= 400 and stripped not in items:
+                items.append(stripped)
+            if len(items) >= 12:
                 break
         return items
 
