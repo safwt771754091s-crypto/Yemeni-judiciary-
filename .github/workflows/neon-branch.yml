@@ -27,7 +27,7 @@ permissions:
 jobs:
   create_neon_branch:
     name: Create Neon branch
-    # Database preview branches are intentionally disabled; CI runs against code only.
+    # User requested production-only work: never provision a database preview branch.
     if: false
     runs-on: ubuntu-latest
     outputs:
