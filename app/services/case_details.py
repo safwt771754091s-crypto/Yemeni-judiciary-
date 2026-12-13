@@ -533,10 +533,10 @@ class CaseDetailsExtractor:
         marker_index, marker = min(marker_hits, key=lambda hit: hit[0])
         tail = text[marker_index + len(marker): marker_index + len(marker) + 3000]
         boundary_patterns = (
-            r"مذكرة\\s+(?:المدعي|المدعية|الدفاع|المدعى\\s*عليه)",
-            r"تعقيب\\s+(?:المدعي|المدعية|المدعى\\s*عليه)",
-            r"وكالة\\s+(?:المدعي|المدعية|المدعى\\s*عليه)",
-            r"(?:المرفقات|قائمة\\s+المستندات|المستندات\\s+المؤيدة|الأدلة|محضر\\s+(?:الجلسة|جلسة))",
+            r"مذكرة\s+(?:المدعي|المدعية|الدفاع|المدعى\s*عليه)",
+            r"تعقيب\s+(?:المدعي|المدعية|المدعى\s*عليه)",
+            r"وكالة\s+(?:المدعي|المدعية|المدعى\s*عليه)",
+            r"(?:المرفقات|قائمة\s+المستندات|المستندات\s+المؤيدة|الأدلة|محضر\s+(?:الجلسة|جلسة))",
             *(re.escape(sm) for sm in stop_markers),
         )
         cuts = [
@@ -546,17 +546,17 @@ class CaseDetailsExtractor:
         ]
         if cuts:
             tail = tail[: min(cuts)]
-        for line in tail.split("\\n"):
-            candidate = line.lstrip(" :：").strip(" .-–—•\\t")
-            compact = re.sub(r"\\s+", " ", candidate)
+        for line in tail.split("\n"):
+            candidate = line.lstrip(" :：").strip(" .-–—•\t")
+            compact = re.sub(r"\s+", " ", candidate)
             if not compact:
                 if items:
                     break
                 continue
             if compact.startswith(("بموجب الوكالة", "وبموجب الوكالة", "صلاحيات الوكيل")):
                 continue
-            stripped = re.sub(r"^[0-9\\u0660-\\u0669]+\\s*[\\.\\)\\-–]\\s*", "", candidate)
-            stripped = re.sub(r"^[-–—•]\\s*", "", stripped)
+            stripped = re.sub(r"^[0-9\u0660-\u0669]+\s*[\.\)\-–]\s*", "", candidate)
+            stripped = re.sub(r"^[-–—•]\s*", "", stripped)
             if _is_embedded_instruction(stripped):
                 continue
             if 4 <= len(stripped) <= 400 and stripped not in items:
