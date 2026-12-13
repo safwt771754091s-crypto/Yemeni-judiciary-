@@ -475,37 +475,48 @@ class CaseDetailsExtractor:
             "وكالة المدعي", "وكالة المدعى عليه", "المرفقات", "قائمة المستندات",
             "الأدلة", "المستندات المؤيدة", "محضر الجلسة", "محضر جلسة",
         )
-        for marker in markers:
-            index = text.find(marker)
-            if index == -1:
+        # Find the earliest matching section, then cut its body at the next
+        # heading anywhere in the OCR stream. OCR frequently flattens an entire
+        # page into one line, so line-start-only boundaries are insufficient.
+        marker_hits = [
+            (text.find(marker), marker)
+            for marker in markers
+            if text.find(marker) >= 0
+        ]
+        if not marker_hits:
+            return items
+        marker_index, marker = min(marker_hits, key=lambda hit: hit[0])
+        tail = text[marker_index + len(marker): marker_index + len(marker) + 3000]
+        boundary_patterns = (
+            r"مذكرة\\s+(?:المدعي|المدعية|الدفاع|المدعى\\s*عليه)",
+            r"تعقيب\\s+(?:المدعي|المدعية|المدعى\\s*عليه)",
+            r"وكالة\\s+(?:المدعي|المدعية|المدعى\\s*عليه)",
+            r"(?:المرفقات|قائمة\\s+المستندات|المستندات\\s+المؤيدة|الأدلة|محضر\\s+(?:الجلسة|جلسة))",
+            *(re.escape(sm) for sm in stop_markers),
+        )
+        cuts = [
+            match.start()
+            for pattern in boundary_patterns
+            if (match := re.search(pattern, tail))
+        ]
+        if cuts:
+            tail = tail[: min(cuts)]
+        for line in tail.split("\\n"):
+            candidate = line.lstrip(" :：").strip(" .-–—•\\t")
+            compact = re.sub(r"\\s+", " ", candidate)
+            if not compact:
+                if items:
+                    break
                 continue
-            tail = text[index + len(marker) : index + len(marker) + 3000]
-            for line in tail.split("\n"):
-                # The marker's own separator ("الطلبات: ...") is not part of the item.
-                candidate = line.lstrip(" :：").strip(" .-–—•\t")
-                if any(candidate.startswith(sm) for sm in stop_markers):
-                    break
-                compact = re.sub(r"\s+", " ", candidate)
-                if any(compact.startswith(boundary) for boundary in document_boundaries):
-                    break
-                if compact.startswith(("بموجب الوكالة", "وبموجب الوكالة", "صلاحيات الوكيل")):
-                    continue
-                stripped = re.sub(r"^[0-9\u0660-\u0669]+\s*[\.\)\-–]\s*", "", candidate)
-                stripped = re.sub(r"^[-–—•]\s*", "", stripped)
-                if not stripped:
-                    if items:
-                        break
-                    continue
-                if _is_embedded_instruction(stripped):
-                    # A demand is what the plaintiff asks the court for. A line
-                    # addressed to the software is not a demand, and letting it
-                    # through would put it in the judgment preamble.
-                    continue
-                if 4 <= len(stripped) <= 400 and stripped not in items:
-                    items.append(stripped)
-                if len(items) >= 12:
-                    break
-            if items:
+            if compact.startswith(("بموجب الوكالة", "وبموجب الوكالة", "صلاحيات الوكيل")):
+                continue
+            stripped = re.sub(r"^[0-9\\u0660-\\u0669]+\\s*[\\.\\)\\-–]\\s*", "", candidate)
+            stripped = re.sub(r"^[-–—•]\\s*", "", stripped)
+            if _is_embedded_instruction(stripped):
+                continue
+            if 4 <= len(stripped) <= 400 and stripped not in items:
+                items.append(stripped)
+            if len(items) >= 12:
                 break
         return items
 
