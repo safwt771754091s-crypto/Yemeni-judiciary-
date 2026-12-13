@@ -526,8 +526,8 @@ class CaseDetailsExtractor:
         marker_hits = []
         for candidate_marker in markers:
             match = re.search(
-                r"(?<![\\u0621-\\u064A])" + re.escape(candidate_marker)
-                + r"(?![\\u0621-\\u064A])",
+                r"(?<![\u0621-\u064A])" + re.escape(candidate_marker)
+                + r"(?![\u0621-\u064A])",
                 text,
             )
             if match:
