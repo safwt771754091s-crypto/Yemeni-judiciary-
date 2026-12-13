@@ -308,7 +308,14 @@ class CaseDetailsExtractor:
         details.defendant_representative = self._representative(working, "مدعى عليه")
 
         amount, currency = self._amount(western)
-        details.claim_value = amount
+        if self._has_amount_conflict(western):
+            details.claim_value = None
+            details.notes.append(
+                "توجد مبالغ رقمية وكتابية متعارضة في المستند؛ لم تُعتمد قيمة الدعوى آلياً "
+                "ويجب مطابقة مواضع المبالغ مع الأصل."
+            )
+        else:
+            details.claim_value = amount
         if currency:
             details.currency = currency
 
@@ -440,6 +447,26 @@ class CaseDetailsExtractor:
             if score > best_score or (score == best_score and best is not None and value > best):
                 best, best_score = value, score
         return (best if best_score > 0 else None), currency
+
+    @staticmethod
+    def _has_amount_conflict(text: str) -> bool:
+        """Flag inconsistent numeric and written amounts instead of choosing one."""
+        written = CaseDetailsExtractor._written_amount(text)
+        if written is None:
+            return False
+        for match in _AMOUNT_RE.finditer(text):
+            before = text[max(0, match.start() - 28):match.start()]
+            after = text[match.end():match.end() + 28]
+            if not any(marker in before or marker in after for marker in _MONEY_MARKERS):
+                continue
+            raw = match.group(1).replace(",", "")
+            try:
+                numeric = float(raw)
+            except ValueError:
+                continue
+            if numeric >= 1000 and abs(numeric - written) > max(1000, written * 0.01):
+                return True
+        return False
 
     @staticmethod
     def _written_amount(text: str) -> float | None:
