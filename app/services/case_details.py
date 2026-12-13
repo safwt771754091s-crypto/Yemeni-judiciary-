@@ -81,7 +81,13 @@ _WRITTEN_DATE_RE = re.compile(
     r"[0-9\u0660-\u0669]{2,4}\s*(?:هـ|هجرية|ميلادية|م))"
 )
 _REPRESENTATIVE_RE = re.compile(
-    r"(?:وكيل|محامي|محامي|وكالة|المحامي)\s*(?:ال)?(?:مدعي|مدعى عليه|المدعي|المدعى عليه)?\s*[:：]?\s*([^\n،,]{3,80})"
+    r"(?:وكيل|وكيلة|محامي|محامية)\\s+(?:المدعي|المدعية|المدعى\\s*عليه|مدعي|مدعى\\s*عليه)\\s*[:：]?\\s*"
+    r"(?:الأستاذة?|المحامي[ة]?|المستشار)\\s*([^\\n،,؛.]{2,60})",
+    re.IGNORECASE,
+)
+_REPRESENTATIVE_STOP_RE = re.compile(
+    r"\\s+(?:بشأن|وذلك|المخول|المخوّلة|بموجب|لرفع|في\\s+الدعوى|"
+    r"واستلام|دون\\s+صلح|ولا\\s+يحق|على\\s+أن)\\b.*$"
 )
 _WITNESS_RE = re.compile(r"(?:شاهد|الشهود|شهادة)\s*[:：]?\s*([^\n]{3,120})")
 
@@ -363,12 +369,18 @@ class CaseDetailsExtractor:
 
     @staticmethod
     def _representative(text: str, party: str) -> str | None:
+        # Prefer an explicit role-bound label. A general "وكالة المدعي ..."
+        # clause often continues with powers and is not the lawyer's name.
         for match in _REPRESENTATIVE_RE.finditer(text):
-            window = text[max(0, match.start() - 40) : match.end()]
-            if party in window:
-                value = match.group(1).strip(" .:،,")
-                if 1 < len(value) <= 80:
-                    return value
+            window = text[max(0, match.start() - 24) : match.start() + 24]
+            if party not in window:
+                continue
+            value = _REPRESENTATIVE_STOP_RE.sub("", match.group(1)).strip(" .:،,؛")
+            value = re.sub(r"\\s+", " ", value)
+            if 2 <= len(value) <= 60 and not any(
+                word in value for word in ("المدعي", "المدعى عليه", "الدعوى", "وكالة")
+            ):
+                return value
         return None
 
     @staticmethod
@@ -456,6 +468,13 @@ class CaseDetailsExtractor:
             for m in (*CLAIM_MARKERS, *DEFENCE_MARKERS, *FACTS_MARKERS, *CITATION_MARKERS)
             if m not in markers
         )
+        # OCR may remove blank lines between separately titled pleadings.
+        document_boundaries = (
+            "مذكرة المدعي", "مذكرة المدعية", "مذكرة الدفاع", "مذكرة المدعى عليه",
+            "تعقيب المدعي", "تعقيب المدعية", "تعقيب المدعى عليه", "الوكالة",
+            "وكالة المدعي", "وكالة المدعى عليه", "المرفقات", "قائمة المستندات",
+            "الأدلة", "المستندات المؤيدة", "محضر الجلسة", "محضر جلسة",
+        )
         for marker in markers:
             index = text.find(marker)
             if index == -1:
@@ -466,6 +485,11 @@ class CaseDetailsExtractor:
                 candidate = line.lstrip(" :：").strip(" .-–—•\t")
                 if any(candidate.startswith(sm) for sm in stop_markers):
                     break
+                compact = re.sub(r"\\s+", " ", candidate)
+                if any(compact.startswith(boundary) for boundary in document_boundaries):
+                    break
+                if compact.startswith(("بموجب الوكالة", "وبموجب الوكالة", "صلاحيات الوكيل")):
+                    continue
                 stripped = re.sub(r"^[0-9\u0660-\u0669]+\s*[\.\)\-–]\s*", "", candidate)
                 stripped = re.sub(r"^[-–—•]\s*", "", stripped)
                 if not stripped:
