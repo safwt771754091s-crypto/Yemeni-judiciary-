@@ -98,8 +98,6 @@ async def execute_task(task: AgentTask) -> dict[str, Any]:
         if not owner:
             raise ValueError("لم يتم تحديد مالك مستودعات GitHub في إعدادات المنصة.")
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-        if settings.github_api_token:
-            headers["Authorization"] = f"Bearer {settings.github_api_token}"
         try:
             async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
                 response = await client.get(
