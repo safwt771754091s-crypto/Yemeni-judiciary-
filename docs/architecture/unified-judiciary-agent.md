@@ -86,7 +86,7 @@ The feature branch now contains a bounded executable runtime and owner-only cont
 
 The following are still not implemented and must not be represented as active:
 
-- Private repository access or GitHub App/OAuth installation on the deployed platform. The current inventory uses GitHub's public REST endpoint; an optional server-side token can be configured for rate-limit relief, but no token is bundled.
+- Private repository access or GitHub App/OAuth installation on the deployed platform. The current inventory uses GitHub's public REST endpoint only. Private repository access is intentionally withheld until a GitHub App with explicit read-only repository permissions is installed and tested.
 - Deep repository indexing of README/manifests/source files, license compatibility review, and provenance graph.
 - Autonomous code modification and execution. A sandboxed runner with restricted credentials, resource limits, audit trail, and mandatory PR review is still required.
 - External workflow automation and durable event monitoring; no n8n workflow is enabled by this runtime.
