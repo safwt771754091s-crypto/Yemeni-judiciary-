@@ -1,7 +1,6 @@
 """Tests for the authenticated remote Arabic OCR transport."""
 from __future__ import annotations
 
-import io
 import json
 
 from PIL import Image
