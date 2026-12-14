@@ -15,7 +15,7 @@ class AgentTaskRequest(BaseModel):
     query: str | None = Field(default=None, max_length=1000)
     case_text: str | None = Field(default=None, max_length=200_000)
     filename: str | None = Field(default=None, max_length=255)
-    file_base64: str | None = None
+    file_base64: str | None = Field(default=None, max_length=36_000_000)
     top_k: int = Field(default=8, ge=1, le=20)
 
 
