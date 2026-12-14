@@ -24,3 +24,60 @@ def test_pdf_page_ocr_preserves_provider_429(monkeypatch):
     assert errors
     assert "HTTP 429" in errors[0]
     assert "quota exceeded" in errors[0]
+
+
+def test_docx_rejects_oversized_xml_before_decompression(monkeypatch):
+    class FakeInfo:
+        filename = "word/document.xml"
+        file_size = 21 * 1024 * 1024
+
+    class FakeArchive:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def infolist(self):
+            return [FakeInfo()]
+
+    monkeypatch.setattr(document_extraction.zipfile, "ZipFile", FakeArchive)
+    result = document_extraction.ExtractionResult(
+        filename="large.docx", suffix=".docx", text=""
+    )
+
+    try:
+        document_extraction._extract_docx(b"PK\\x03\\x04", result)
+    except document_extraction.ExtractionError as exc:
+        assert "الحد الآمن" in str(exc)
+    else:
+        raise AssertionError("oversized DOCX XML should be rejected")
+
+
+def test_image_rejects_extreme_dimensions_before_ocr(monkeypatch):
+    from PIL import Image
+
+    class FakeImage:
+        size = (10_000, 10_000)
+        mode = "RGB"
+
+        def close(self):
+            self.closed = True
+
+    fake = FakeImage()
+    monkeypatch.setattr(Image, "open", lambda *args, **kwargs: fake)
+    monkeypatch.setattr(document_extraction, "_ocr_available", lambda: True)
+    result = document_extraction.ExtractionResult(
+        filename="large.png", suffix=".png", text=""
+    )
+
+    try:
+        document_extraction._extract_image(b"image", result)
+    except document_extraction.ExtractionError as exc:
+        assert "40 مليون بكسل" in str(exc)
+    else:
+        raise AssertionError("oversized image should be rejected")
+    assert fake.closed is True
