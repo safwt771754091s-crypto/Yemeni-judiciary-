@@ -120,6 +120,10 @@ class Settings(BaseSettings):
     n8n_webhook_url: str | None = None
     n8n_hmac_secret: str | None = None
 
+    # --- read-only GitHub repository inventory ---
+    github_owner: str = "safwt771754091s-crypto"
+    github_api_token: str | None = None
+
     # --- uploads ---
     max_upload_mb: int = 25
     upload_dir: str = "./var/uploads"
@@ -240,6 +244,7 @@ class Settings(BaseSettings):
         "llm_api_key",
         "gemini_api_key",
         "n8n_hmac_secret",
+        "github_api_token",
         "owner_email",
         "app_base_url",
         "canonical_host",
