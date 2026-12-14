@@ -80,7 +80,7 @@ class Settings(BaseSettings):
     llm_model: str = "gpt-4o"
     llm_api_key: str | None = None
     llm_base_url: str | None = None
-    gemini_llm_model: str = "gemini-2.5-flash"
+    gemini_llm_model: str = "gemini-3.8-flash"
     llm_temperature: float = 0.0
     llm_max_tokens: int = 4096
     llm_timeout_seconds: float = 120.0
