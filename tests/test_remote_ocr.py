@@ -61,23 +61,45 @@ def test_remote_ocr_is_counted_as_available_engine(monkeypatch):
     assert "remote-tesseract" in status["engines"]
 
 
-def test_remote_ocr_failure_does_not_fall_back_to_gemini(monkeypatch):
+def test_remote_ocr_failure_falls_back_to_gemini(monkeypatch):
     monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
     monkeypatch.setattr(settings, "ocr_service_token", "test-token")
-    monkeypatch.setattr(settings, "gemini_api_key", "configured-but-not-used")
+    monkeypatch.setattr(settings, "gemini_api_key", "configured")
     monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: False)
     monkeypatch.setattr(
         document_extraction, "_remote_ocr_image",
-        lambda image: (_ for _ in ()).throw(RuntimeError("private OCR unavailable")),
+        lambda image: (_ for _ in ()).throw(TimeoutError("remote timed out")),
+    )
+    calls = []
+    monkeypatch.setattr(
+        document_extraction, "_gemini_ocr_image",
+        lambda image: calls.append(image) or "نص عربي مستخرج من المستند",
+    )
+
+    result = document_extraction._ocr_image("page-image")
+
+    assert result == "نص عربي مستخرج من المستند"
+    assert calls == ["page-image"]
+
+
+def test_remote_ocr_and_gemini_fail_with_both_diagnostics(monkeypatch):
+    monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
+    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
+    monkeypatch.setattr(settings, "gemini_api_key", "configured")
+    monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: False)
+    monkeypatch.setattr(
+        document_extraction, "_remote_ocr_image",
+        lambda image: (_ for _ in ()).throw(TimeoutError("remote timed out")),
     )
     monkeypatch.setattr(
         document_extraction, "_gemini_ocr_image",
-        lambda image: (_ for _ in ()).throw(AssertionError("Gemini must not receive court pages")),
+        lambda image: (_ for _ in ()).throw(RuntimeError("Gemini quota exceeded")),
     )
 
     try:
-        document_extraction._ocr_image(object())
+        document_extraction._ocr_image("page-image")
     except RuntimeError as exc:
-        assert "private OCR unavailable" in str(exc)
+        assert "remote timed out" in str(exc)
+        assert "Gemini quota exceeded" in str(exc)
     else:
-        raise AssertionError("remote OCR failure should be surfaced")
+        raise AssertionError("both provider failures must be visible")
