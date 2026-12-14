@@ -1,9 +1,9 @@
 """Text extraction from case files, including Arabic OCR for scanned filings.
 
 Yemeni court papers arrive in every shape: typed PDFs, scanned images of a
-typewriter page, Word documents, photographs of a hand-carried file. The
-intake endpoint must read all of them, because a case cannot be analysed from
-metadata alone.
+typewriter page, Word documents, photographs of a hand-carried file. The intake
+endpoint must read all of them, because a case cannot be analysed from metadata
+alone.
 
 Extraction strategy, per format:
 
@@ -193,6 +193,8 @@ def _gemini_ocr_image(image: object) -> str:
         with urllib.request.urlopen(request, timeout=settings.gemini_ocr_timeout_seconds) as response:
             result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
+        # Google's response body contains the actionable API error. Never log
+        # request headers, URL parameters, or credentials.
         try:
             raw_error = exc.read(2048).decode("utf-8", errors="replace")
             parsed_error = json.loads(raw_error) if raw_error else {}
@@ -259,7 +261,6 @@ def _ocr_image(image: object) -> str:
         ) from None
     raise RuntimeError("لا يوجد محرّك OCR متاح على الخادم")
 
-
 def _remote_ocr_image(image: object) -> str:
     """Send one rasterized page to the private, stateless Docker OCR worker."""
     import json
@@ -306,12 +307,18 @@ def _remote_ocr_image(image: object) -> str:
 
 
 def _clean_page_text(text: str) -> str:
-    """Tidy OCR output without altering the words."""
+    """Tidy OCR output without altering the words.
+
+    OCR emits ragged line breaks, stray control characters and runs of spaces.
+    Normalising whitespace is safe; anything that touched letters or digits
+    would corrupt a verbatim quote, so nothing else is changed here.
+    """
     if not text:
         return ""
     text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x0c", "\n")
     text = "".join(ch for ch in text if ch == "\n" or ch == "\t" or ord(ch) >= 32)
     lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.split("\n")]
+    # Collapse runs of blank lines to a single separator.
     out: list[str] = []
     for line in lines:
         if line or (out and out[-1]):
@@ -338,9 +345,10 @@ def extract_from_bytes(
         elif suffix in TEXT_SUFFIXES or (content_type or "").startswith("text/"):
             _extract_plain(data, result)
         else:
+            # Last resort: sniff the magic bytes rather than trusting the name.
             if data[:4] == b"%PDF":
                 _extract_pdf(data, result)
-            elif data[:4] == b"PK\\x03\\x04":
+            elif data[:4] == b"PK\x03\x04":
                 _extract_docx(data, result)
             else:
                 result.error = (
@@ -366,6 +374,9 @@ def extract_from_bytes(
     return result
 
 
+# --------------------------------------------------------------------------- #
+# PDF
+# --------------------------------------------------------------------------- #
 def _letter_count(text: str) -> int:
     """Count characters that carry meaning, ignoring separators and punctuation."""
     return sum(
@@ -376,15 +387,24 @@ def _letter_count(text: str) -> int:
 
 
 def usable_text(text: str) -> bool:
+    """Whether a page's text layer carries real content worth keeping.
+
+    A length test alone is not enough. A PDF whose embedded font has no
+    Unicode map extracts as runs of separators ("······· ·······") or as a
+    string of replacement characters: it is long, and it is worthless. Such a
+    page must be OCR'd, which is the whole point of the per-page decision, so
+    the gate asks for *letters* rather than for characters.
+    """
     if not text:
         return False
+    # A scanned page that OCR'd to a few stray characters is not usable either.
     return _letter_count(text) >= settings.pdf_text_min_chars
 
 
 def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
     try:
         import pymupdf
-    except ImportError:  # pragma: no cover
+    except ImportError:  # pragma: no cover - older installs expose ``fitz``
         import fitz as pymupdf
 
     document = pymupdf.open(stream=data, filetype="pdf")
@@ -408,8 +428,14 @@ def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
                     text, method = ocr_text, "ocr"
                     ocr_pages.append(index + 1)
                 elif _letter_count(text) > 0:
+                    # Thin but genuine: a short page keeps its layer. Flagging
+                    # it would hide real content behind a "could not read" note.
                     pass
                 else:
+                    # No letters at all and OCR recovered nothing: the page is a
+                    # picture of marks. Keeping the layer would hand the
+                    # pipeline a run of dots and call it text, and the clerk
+                    # would never learn the page was not read.
                     text, method = "", "unreadable"
                     unreadable_pages.append(index + 1)
             elif _letter_count(text) == 0:
@@ -454,6 +480,8 @@ def _ocr_pdf_page(
         image = _pixmap_to_image(pixmap)
         return _clean_page_text(_ocr_image(image))
     except Exception as exc:
+        # Preserve the actionable provider error (not credentials) for the
+        # intake response; a Gemini HTTP 429 must not become a generic blank page.
         message = " ".join(str(exc).split())[:400]
         logger.warning("pdf page OCR failed: %s", message)
         if errors is not None and message:
@@ -468,6 +496,9 @@ def _pixmap_to_image(pixmap: object) -> object:
     return Image.frombytes(mode, (pixmap.width, pixmap.height), pixmap.samples)
 
 
+# --------------------------------------------------------------------------- #
+# Images
+# --------------------------------------------------------------------------- #
 def _extract_image(data: bytes, result: ExtractionResult) -> None:
     if not settings.ocr_enabled:
         result.error = "خدمة التعرّف الضوئي (OCR) معطّلة؛ لا يمكن قراءة ملف صورة."
@@ -483,53 +514,88 @@ def _extract_image(data: bytes, result: ExtractionResult) -> None:
     width, height = image.size
     if width <= 0 or height <= 0 or width * height > _IMAGE_MAX_PIXELS:
         image.close()
-        raise ExtractionError("أبعاد الصورة تتجاوز الحد الآمن البالغ 40 مليون بكسل.")
-    try:
-        text = _clean_page_text(_ocr_image(image))
-    finally:
-        image.close()
-    result.text = text
+        raise ExtractionError(
+            "أبعاد الصورة تتجاوز الحد الآمن للمعالجة (40 مليون بكسل). "
+            "يرجى تصغير الصورة أو تقسيمها."
+        )
+    if image.mode not in ("L", "RGB"):
+        image = image.convert("RGB")
+    text = _clean_page_text(_ocr_image(image))
     result.pages.append(ExtractedPage(number=1, text=text, method="ocr"))
+    result.text = text
     result.page_count = 1
+    result.warnings.append(
+        "نُفِّذ التعرّف الضوئي (OCR) على الصورة. النص المستخرج قد يحتمل أخطاءً في النقل؛ "
+        "يُرجى مطابقته مع الأصل قبل الاعتماد عليه."
+    )
 
 
+# --------------------------------------------------------------------------- #
+# DOCX (standard library only)
+# --------------------------------------------------------------------------- #
 def _extract_docx(data: bytes, result: ExtractionResult) -> None:
-    from xml.etree import ElementTree
-
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        names = [name for name in archive.namelist() if name.endswith(".xml")]
-        if len(names) > _DOCX_XML_MAX_PARTS:
-            raise ExtractionError("ملف Word يحتوي أجزاء XML أكثر من الحد الآمن.")
-        total = 0
-        paragraphs: list[str] = []
+        xml_infos = [
+            info for info in archive.infolist()
+            if info.filename.startswith("word/") and info.filename.endswith(".xml")
+        ]
+        if len(xml_infos) > _DOCX_XML_MAX_PARTS:
+            raise ExtractionError("ملف Word يحتوي على عدد غير آمن من أجزاء XML.")
+        if any(info.file_size > _DOCX_XML_MAX_PART_BYTES for info in xml_infos):
+            raise ExtractionError("أحد أجزاء ملف Word أكبر من الحد الآمن لفك الضغط.")
+        if sum(info.file_size for info in xml_infos) > _DOCX_XML_MAX_TOTAL_BYTES:
+            raise ExtractionError("إجمالي محتوى XML في ملف Word يتجاوز الحد الآمن.")
+        names = [info.filename for info in xml_infos]
+        document_parts = [n for n in names if n == "word/document.xml"]
+        if not document_parts:
+            document_parts = [n for n in names if n.startswith("word/document")]
+        if not document_parts:
+            raise ExtractionError("ملف Word لا يحتوي على مستند قابل للقراءة")
+        chunks: list[str] = []
+        for name in document_parts:
+            xml = archive.read(name).decode("utf-8", errors="ignore")
+            for paragraph in _DOCX_PARAGRAPH.findall(xml):
+                text = "".join(_DOCX_TEXT.findall(paragraph))
+                for entity, char in _XML_ENTITIES:
+                    text = text.replace(entity, char)
+                text = text.strip()
+                if text:
+                    chunks.append(text)
+        # Header/footer text often carries the court and case number.
         for name in names:
-            info = archive.getinfo(name)
-            if info.file_size > _DOCX_XML_MAX_PART_BYTES:
-                raise ExtractionError("أحد أجزاء ملف Word يتجاوز الحد الآمن.")
-            total += info.file_size
-            if total > _DOCX_XML_MAX_TOTAL_BYTES:
-                raise ExtractionError("ملف Word يتجاوز حد فك الضغط الآمن.")
-            if name != "word/document.xml":
-                continue
-            root = ElementTree.fromstring(archive.read(name))
-            paragraphs.extend(
-                "".join(node.itertext()).strip()
-                for node in root.iter()
-                if node.tag.endswith("}p") and "".join(node.itertext()).strip()
-            )
-        result.text = "\n".join(paragraphs)
+            if name.startswith("word/header") or name.startswith("word/footer"):
+                xml = archive.read(name).decode("utf-8", errors="ignore")
+                for paragraph in _DOCX_PARAGRAPH.findall(xml):
+                    text = "".join(_DOCX_TEXT.findall(paragraph)).strip()
+                    if text:
+                        chunks.append(text)
+    result.text = "\n".join(chunks)
     result.pages.append(ExtractedPage(number=1, text=result.text, method="native"))
     result.page_count = 1
 
 
+# --------------------------------------------------------------------------- #
+# Plain text
+# --------------------------------------------------------------------------- #
 def _extract_plain(data: bytes, result: ExtractionResult) -> None:
-    text = data.decode("utf-8-sig", errors="replace")
+    for encoding in ("utf-8", "utf-8-sig", "cp1256", "latin-1"):
+        try:
+            text = data.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:  # pragma: no cover - latin-1 never fails
+        text = data.decode("utf-8", errors="replace")
     result.text = text
     result.pages.append(ExtractedPage(number=1, text=text, method="native"))
     result.page_count = 1
 
 
+# --------------------------------------------------------------------------- #
+# Helpers used by the intake layer
+# --------------------------------------------------------------------------- #
 def guess_evidence_type(filename: str) -> str:
+    """Map a filename to the platform's evidence-type vocabulary."""
     suffix = Path(filename or "").suffix.lower()
     stem = Path(filename or "").stem
     lowered = f"{stem} {suffix}".lower()
@@ -551,6 +617,7 @@ def guess_evidence_type(filename: str) -> str:
 
 
 def looks_arabic(text: str) -> bool:
+    """True when a sample of the text is predominantly Arabic script."""
     sample = text[:4000]
     if not sample.strip():
         return False
@@ -559,6 +626,11 @@ def looks_arabic(text: str) -> bool:
 
 
 def quality_of(text: str, *, used_ocr: bool) -> str:
+    """Coarse text-quality grade, mirroring the corpus ``text_quality`` field.
+
+    OCR output is never graded "high": even a clean scan can silently mistype a
+    digit, and an article number is exactly the thing a judgment cites.
+    """
     normalized = normalize_arabic(text)
     if used_ocr:
         return "medium" if len(normalized) > 200 else "low"
