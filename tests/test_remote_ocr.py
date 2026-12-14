@@ -103,3 +103,41 @@ def test_remote_ocr_and_gemini_fail_with_both_diagnostics(monkeypatch):
         assert "Gemini quota exceeded" in str(exc)
     else:
         raise AssertionError("both provider failures must be visible")
+
+
+def test_remote_ocr_primary_precedes_local_tesseract(monkeypatch):
+    monkeypatch.setattr(settings, "ocr_remote_primary", True)
+    monkeypatch.setattr(settings, "ocr_service_url", "http://nuqta-ocr:8080")
+    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
+    monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: True)
+    monkeypatch.setattr(document_extraction, "_gemini_available", lambda: False)
+    calls = []
+    monkeypatch.setattr(
+        document_extraction, "_remote_ocr_image",
+        lambda image: calls.append("nuqta") or "نص قضائي قرأه نموذج نقطة",
+    )
+    monkeypatch.setattr(
+        "pytesseract.image_to_string",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("Tesseract must not run first")),
+    )
+
+    result = document_extraction._ocr_image("page-image")
+
+    assert result == "نص قضائي قرأه نموذج نقطة"
+    assert calls == ["nuqta"]
+
+
+def test_remote_primary_failure_uses_local_tesseract(monkeypatch):
+    monkeypatch.setattr(settings, "ocr_remote_primary", True)
+    monkeypatch.setattr(settings, "ocr_service_url", "http://nuqta-ocr:8080")
+    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
+    monkeypatch.setattr(settings, "gemini_api_key", None)
+    monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: True)
+    monkeypatch.setattr(document_extraction, "_remote_ocr_image",
+                        lambda image: (_ for _ in ()).throw(TimeoutError("Nuqta offline")))
+    fallback_text = "هذا نص عربي تجريبي طويل بما يكفي لاختبار عمل محرك تيسراكت المحلي عند تعذر نموذج نقطة. " * 2
+    monkeypatch.setattr("pytesseract.image_to_string", lambda *args, **kwargs: fallback_text)
+
+    result = document_extraction._ocr_image("page-image")
+
+    assert result == fallback_text
