@@ -30,7 +30,12 @@
    المدونة المرفقة تضم 8 قوانين ونحو 4300 مادة وفق README الحالي؛ يجب مراجعة تاريخ كل تشريع وتعديلاته ومصدره قبل الاعتماد القضائي.
 
 5. تُحمّل أوزان Nuqta عند أول طلب OCR وتُحفظ في volume منفصل. يحتاج التشغيل الأول إلى الإنترنت لتنزيل الحزم والأوزان؛ بعد اكتمال التنزيل والتأكد من نجاح المعالجة يمكن فصل الإنترنت.
-6. افحص جاهزية OCR:
+6. للوصول من خارج شبكة الخادم عبر HTTPS دون فتح منفذ API للعامة: أنشئ Cloudflare Tunnel في حسابك، واضبط Public Hostname ليحوّل إلى http://api:8000، وضع رمز النفق في CLOUDFLARE_TUNNEL_TOKEN داخل .env، ثم شغّل مع --profile public-access:
+
+   docker compose -f docker-compose.yml -f docker-compose.local-ai.yml --profile public-access up -d
+
+   اضبط APP_BASE_URL على رابط HTTPS العام. بديل ذلك شبكة VPN مثل WireGuard. لا تفتح منافذ PostgreSQL أو Ollama أو OCR للإنترنت.
+7. افحص جاهزية OCR:
 
    docker compose -f docker-compose.yml -f docker-compose.local-ai.yml exec api python -c "import urllib.request; print(urllib.request.urlopen('http://nuqta-ocr:8080/health').read().decode())"
 
