@@ -81,3 +81,42 @@ def test_image_rejects_extreme_dimensions_before_ocr(monkeypatch):
     else:
         raise AssertionError("oversized image should be rejected")
     assert fake.closed is True
+
+
+
+def test_pdf_rejects_excessive_page_count(monkeypatch):
+    class FakeDocument:
+        page_count = 301
+
+        def close(self):
+            self.closed = True
+
+    fake = FakeDocument()
+    monkeypatch.setattr(pymupdf, "open", lambda **kwargs: fake)
+    result = document_extraction.ExtractionResult(
+        filename="large.pdf", suffix=".pdf", text=""
+    )
+
+    try:
+        document_extraction._extract_pdf(b"%PDF-fake", result)
+    except document_extraction.ExtractionError as exc:
+        assert "300 صفحة" in str(exc)
+    else:
+        raise AssertionError("oversized PDF should be rejected")
+    assert fake.closed is True
+
+
+def test_pdf_ocr_rejects_extreme_page_dimensions(monkeypatch):
+    class FakeRect:
+        width = 20_000
+        height = 20_000
+
+    class FakePage:
+        rect = FakeRect()
+
+        def get_pixmap(self, **kwargs):
+            raise AssertionError("must reject before raster allocation")
+
+    errors = []
+    assert document_extraction._ocr_pdf_page(FakePage(), pymupdf, errors) == ""
+    assert any("أبعاد صفحة PDF" in item for item in errors)
