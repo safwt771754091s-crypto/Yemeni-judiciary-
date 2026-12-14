@@ -41,6 +41,12 @@ TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".csv", ".json", ".rtf"}
 
 SUPPORTED_SUFFIXES = PDF_SUFFIXES | IMAGE_SUFFIXES | DOCX_SUFFIXES | TEXT_SUFFIXES
 
+# Bound decompression and image allocation for untrusted case-file uploads.
+_DOCX_XML_MAX_PARTS = 256
+_DOCX_XML_MAX_PART_BYTES = 20 * 1024 * 1024
+_DOCX_XML_MAX_TOTAL_BYTES = 50 * 1024 * 1024
+_IMAGE_MAX_PIXELS = 40_000_000
+
 # Strips the <w:t> runs out of DOCX XML while keeping paragraph boundaries.
 _DOCX_PARAGRAPH = re.compile(r"<w:p[ >].*?</w:p>", re.DOTALL)
 _DOCX_TEXT = re.compile(r"<w:t[^>]*>(.*?)</w:t>", re.DOTALL)
@@ -415,6 +421,13 @@ def _extract_image(data: bytes, result: ExtractionResult) -> None:
     from PIL import Image
 
     image = Image.open(io.BytesIO(data))
+    width, height = image.size
+    if width <= 0 or height <= 0 or width * height > _IMAGE_MAX_PIXELS:
+        image.close()
+        raise ExtractionError(
+            "أبعاد الصورة تتجاوز الحد الآمن للمعالجة (40 مليون بكسل). "
+            "يرجى تصغير الصورة أو تقسيمها."
+        )
     if image.mode not in ("L", "RGB"):
         image = image.convert("RGB")
     text = _clean_page_text(_ocr_image(image))
@@ -432,7 +445,17 @@ def _extract_image(data: bytes, result: ExtractionResult) -> None:
 # --------------------------------------------------------------------------- #
 def _extract_docx(data: bytes, result: ExtractionResult) -> None:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        names = [n for n in archive.namelist() if n.startswith("word/") and n.endswith(".xml")]
+        xml_infos = [
+            info for info in archive.infolist()
+            if info.filename.startswith("word/") and info.filename.endswith(".xml")
+        ]
+        if len(xml_infos) > _DOCX_XML_MAX_PARTS:
+            raise ExtractionError("ملف Word يحتوي على عدد غير آمن من أجزاء XML.")
+        if any(info.file_size > _DOCX_XML_MAX_PART_BYTES for info in xml_infos):
+            raise ExtractionError("أحد أجزاء ملف Word أكبر من الحد الآمن لفك الضغط.")
+        if sum(info.file_size for info in xml_infos) > _DOCX_XML_MAX_TOTAL_BYTES:
+            raise ExtractionError("إجمالي محتوى XML في ملف Word يتجاوز الحد الآمن.")
+        names = [info.filename for info in xml_infos]
         document_parts = [n for n in names if n == "word/document.xml"]
         if not document_parts:
             document_parts = [n for n in names if n.startswith("word/document")]
