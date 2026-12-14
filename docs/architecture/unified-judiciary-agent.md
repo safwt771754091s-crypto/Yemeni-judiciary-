@@ -74,6 +74,23 @@ The unified agent is not a prerequisite for judges to inspect the current platfo
 - No production mutation or deployment occurs without approval.
 - A human judge retains exclusive authority over final judicial decisions.
 
-## Current status
+## Current implementation status (feature branch only)
 
-This document records the approved target architecture and safety boundaries. It does not claim that GitHub OAuth/App access, repository indexing, autonomous code repair, multi-agent orchestration, or production deployment has been implemented. Those capabilities require separate code, configuration, and end-to-end validation.
+The feature branch now contains a bounded executable runtime and owner-only controls:
+
+- `GET /api/v1/admin/agent/capabilities` reports capability availability.
+- `POST /api/v1/admin/agent/execute` supports read-only diagnostics, Yemeni-law retrieval, preliminary case classification, non-persistent document extraction, and public GitHub repository metadata inventory.
+- The owner console in `/ui/admin.html` exposes these operations.
+- PDF OCR now preserves provider errors (including HTTP 429) in extraction warnings instead of silently returning an unexplained blank page.
+- Tests cover the runtime allowlist, metadata-only GitHub inventory, Arabic filenames, and OCR provider error preservation.
+
+The following are still not implemented and must not be represented as active:
+
+- Private repository access or GitHub App/OAuth installation on the deployed platform. The current inventory uses GitHub's public REST endpoint; an optional server-side token can be configured for rate-limit relief, but no token is bundled.
+- Deep repository indexing of README/manifests/source files, license compatibility review, and provenance graph.
+- Autonomous code modification and execution. A sandboxed runner with restricted credentials, resource limits, audit trail, and mandatory PR review is still required.
+- External workflow automation and durable event monitoring; no n8n workflow is enabled by this runtime.
+- Multi-agent LLM orchestration. The current task router is an allowlisted deterministic dispatcher, not a self-directed multi-agent system.
+- Production rollout. This branch has not been merged or deployed; end-to-end verification against a real owner session and a real Arabic scanned filing is still required.
+
+Do not use this feature branch for judicial work until the PR is reviewed, CI passes on its latest head, and the owner verifies the new console in a non-production preview.
