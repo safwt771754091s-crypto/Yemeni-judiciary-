@@ -104,8 +104,14 @@ def _gemini_available() -> bool:
     return bool(settings.gemini_api_key)
 
 
+def _remote_ocr_available() -> bool:
+    return bool(settings.ocr_service_url and settings.ocr_service_token)
+
+
 def _ocr_available() -> bool:
-    return settings.ocr_enabled and (_tesseract_available() or _gemini_available())
+    return settings.ocr_enabled and (
+        _tesseract_available() or _remote_ocr_available() or _gemini_available()
+    )
 
 
 def ocr_status() -> dict[str, object]:
@@ -124,6 +130,8 @@ def ocr_status() -> dict[str, object]:
             engines.append("tesseract")
         except Exception:
             pass
+    if _remote_ocr_available():
+        engines.append("remote-tesseract")
     if _gemini_available():
         engines.append("gemini-vision")
     return {
@@ -224,9 +232,56 @@ def _ocr_image(image: object) -> str:
                 return text
         except Exception as exc:
             logger.warning("Tesseract OCR failed; trying Gemini Vision: %s", exc)
+    if _remote_ocr_available():
+        return _remote_ocr_image(image)
     if _gemini_available():
         return _gemini_ocr_image(image)
     raise RuntimeError("لا يوجد محرّك OCR متاح على الخادم")
+
+
+def _remote_ocr_image(image: object) -> str:
+    """Send one rasterized page to the private, stateless Docker OCR worker."""
+    import json
+    import urllib.error
+    import urllib.request
+    import uuid
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    prepared = image.convert("RGB") if getattr(image, "mode", "RGB") != "RGB" else image.copy()
+    try:
+        prepared.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
+        prepared.save(buffer, format="PNG", optimize=True)
+    finally:
+        prepared.close()
+    boundary = "ocr-" + uuid.uuid4().hex
+    body = (
+        f"--{boundary}\r\n"
+        'Content-Disposition: form-data; name="file"; filename="page.png"\r\n'
+        "Content-Type: image/png\r\n\r\n"
+    ).encode("ascii") + buffer.getvalue() + f"\r\n--{boundary}--\r\n".encode("ascii")
+    base = str(settings.ocr_service_url).rstrip("/")
+    request = urllib.request.Request(
+        base + "/v1/ocr",
+        data=body,
+        headers={
+            "Authorization": f"Bearer {settings.ocr_service_token}",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=settings.ocr_service_timeout_seconds) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"خدمة OCR الخاصة أعادت HTTP {exc.code}") from None
+    except Exception as exc:
+        raise RuntimeError(f"تعذر الاتصال بخدمة OCR الخاصة: {type(exc).__name__}") from None
+    text = payload.get("text") if isinstance(payload, dict) else None
+    if not isinstance(text, str):
+        raise RuntimeError("استجابة خدمة OCR الخاصة غير صالحة")
+    return text
 
 
 def _clean_page_text(text: str) -> str:

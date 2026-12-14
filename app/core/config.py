@@ -140,6 +140,10 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     gemini_ocr_model: str = "gemini-3.8-flash"
     gemini_ocr_timeout_seconds: float = 45.0
+    # Private stateless Docker OCR worker (used on serverless hosts without Tesseract).
+    ocr_service_url: str | None = None
+    ocr_service_token: str | None = None
+    ocr_service_timeout_seconds: float = 60.0
     # A PDF page whose embedded text layer yields fewer characters than this is
     # re-read with OCR (typical of scanned filings).
     pdf_text_min_chars: int = 80
@@ -242,6 +246,8 @@ class Settings(BaseSettings):
     @field_validator(
         "llm_api_key",
         "gemini_api_key",
+        "ocr_service_url",
+        "ocr_service_token",
         "n8n_hmac_secret",
         "owner_email",
         "app_base_url",
