@@ -6,6 +6,7 @@ from fastapi import APIRouter
 from app.api.v1.routes import (
     admin,
     agent_ops,
+    agent_runtime,
     assistant,
     auth,
     backup,
@@ -23,6 +24,7 @@ api_router.include_router(health.router)
 api_router.include_router(auth.router)
 api_router.include_router(admin.router)
 api_router.include_router(agent_ops.router)
+api_router.include_router(agent_runtime.router)
 api_router.include_router(backup.router)
 api_router.include_router(portals.router)
 api_router.include_router(assistant.router)

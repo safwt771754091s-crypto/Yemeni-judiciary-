@@ -41,6 +41,13 @@ TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".csv", ".json", ".rtf"}
 
 SUPPORTED_SUFFIXES = PDF_SUFFIXES | IMAGE_SUFFIXES | DOCX_SUFFIXES | TEXT_SUFFIXES
 
+# Bound decompression and image allocation for untrusted case-file uploads.
+_PDF_MAX_PAGES = 300
+_DOCX_XML_MAX_PARTS = 256
+_DOCX_XML_MAX_PART_BYTES = 20 * 1024 * 1024
+_DOCX_XML_MAX_TOTAL_BYTES = 50 * 1024 * 1024
+_IMAGE_MAX_PIXELS = 40_000_000
+
 # Strips the <w:t> runs out of DOCX XML while keeping paragraph boundaries.
 _DOCX_PARAGRAPH = re.compile(r"<w:p[ >].*?</w:p>", re.DOTALL)
 _DOCX_TEXT = re.compile(r"<w:t[^>]*>(.*?)</w:t>", re.DOTALL)
@@ -326,14 +333,20 @@ def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
     document = pymupdf.open(stream=data, filetype="pdf")
     try:
         result.page_count = document.page_count
+        if result.page_count > _PDF_MAX_PAGES:
+            raise ExtractionError(
+                f"ملف PDF يتجاوز الحد الآمن البالغ {_PDF_MAX_PAGES} صفحة. "
+                "يرجى تقسيم الملف إلى أجزاء أصغر."
+            )
         ocr_pages: list[int] = []
         unreadable_pages: list[int] = []
+        ocr_errors: list[str] = []
         for index in range(document.page_count):
             page = document.load_page(index)
             text = _clean_page_text(page.get_text("text") or "")
             method = "text"
             if not usable_text(text) and _ocr_available():
-                ocr_text = _ocr_pdf_page(page, pymupdf)
+                ocr_text = _ocr_pdf_page(page, pymupdf, ocr_errors)
                 if usable_text(ocr_text) or len(ocr_text) > len(text):
                     text, method = ocr_text, "ocr"
                     ocr_pages.append(index + 1)
@@ -358,6 +371,11 @@ def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
                 + "، ".join(str(n) for n in ocr_pages)
                 + ". النص المستخرج قد يحتمل أخطاءً في النقل؛ يُرجى مطابقته مع الأصل."
             )
+        if ocr_errors:
+            details = "؛ ".join(dict.fromkeys(ocr_errors))[:800]
+            result.warnings.append(
+                "تعذر إكمال OCR لبعض الصفحات. تفاصيل المحرك: " + details
+            )
         if unreadable_pages:
             pages = "، ".join(str(n) for n in unreadable_pages)
             result.warnings.append(
@@ -368,15 +386,29 @@ def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
         document.close()
 
 
-def _ocr_pdf_page(page: object, pymupdf_module: object) -> str:
+def _ocr_pdf_page(
+    page: object, pymupdf_module: object, errors: list[str] | None = None
+) -> str:
     try:
         import pymupdf
 
+        rect = page.rect
+        scale = settings.ocr_dpi / 72
+        if rect.width <= 0 or rect.height <= 0 or rect.width * rect.height * scale * scale > _IMAGE_MAX_PIXELS:
+            message = "أبعاد صفحة PDF تتجاوز الحد الآمن للتصيير قبل OCR."
+            if errors is not None:
+                errors.append(message)
+            return ""
         pixmap = page.get_pixmap(dpi=settings.ocr_dpi, colorspace=pymupdf.csGRAY)
         image = _pixmap_to_image(pixmap)
         return _clean_page_text(_ocr_image(image))
     except Exception as exc:
-        logger.warning("pdf page OCR failed: %s", exc)
+        # Preserve the actionable provider error (not credentials) for the
+        # intake response; a Gemini HTTP 429 must not become a generic blank page.
+        message = " ".join(str(exc).split())[:400]
+        logger.warning("pdf page OCR failed: %s", message)
+        if errors is not None and message:
+            errors.append(message)
         return ""
 
 
@@ -402,6 +434,13 @@ def _extract_image(data: bytes, result: ExtractionResult) -> None:
     from PIL import Image
 
     image = Image.open(io.BytesIO(data))
+    width, height = image.size
+    if width <= 0 or height <= 0 or width * height > _IMAGE_MAX_PIXELS:
+        image.close()
+        raise ExtractionError(
+            "أبعاد الصورة تتجاوز الحد الآمن للمعالجة (40 مليون بكسل). "
+            "يرجى تصغير الصورة أو تقسيمها."
+        )
     if image.mode not in ("L", "RGB"):
         image = image.convert("RGB")
     text = _clean_page_text(_ocr_image(image))
@@ -419,7 +458,17 @@ def _extract_image(data: bytes, result: ExtractionResult) -> None:
 # --------------------------------------------------------------------------- #
 def _extract_docx(data: bytes, result: ExtractionResult) -> None:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        names = [n for n in archive.namelist() if n.startswith("word/") and n.endswith(".xml")]
+        xml_infos = [
+            info for info in archive.infolist()
+            if info.filename.startswith("word/") and info.filename.endswith(".xml")
+        ]
+        if len(xml_infos) > _DOCX_XML_MAX_PARTS:
+            raise ExtractionError("ملف Word يحتوي على عدد غير آمن من أجزاء XML.")
+        if any(info.file_size > _DOCX_XML_MAX_PART_BYTES for info in xml_infos):
+            raise ExtractionError("أحد أجزاء ملف Word أكبر من الحد الآمن لفك الضغط.")
+        if sum(info.file_size for info in xml_infos) > _DOCX_XML_MAX_TOTAL_BYTES:
+            raise ExtractionError("إجمالي محتوى XML في ملف Word يتجاوز الحد الآمن.")
+        names = [info.filename for info in xml_infos]
         document_parts = [n for n in names if n == "word/document.xml"]
         if not document_parts:
             document_parts = [n for n in names if n.startswith("word/document")]

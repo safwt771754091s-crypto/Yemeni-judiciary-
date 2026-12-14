@@ -221,6 +221,34 @@
     <!-- مراقبة النظام -->
     <section id="tab-monitor" class="hidden">
       <div class="card"><h2>حالة النظام</h2><div id="monOverview" class="muted">جارٍ التحميل…</div></div>
+      <section id="agentRuntimeCard" class="card hidden">
+        <h2>الوكيل الموحد — مركز التنفيذ</h2>
+        <p class="muted">عمليات قراءة وتحليل آمنة. لا تُعدّل سجلات القضايا أو قاعدة البيانات ولا تصدر أحكاماً نهائية.</p>
+        <div id="agentCapabilities" class="muted">جارٍ تحميل القدرات…</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
+          <button id="agentRefresh" class="ghost">تحديث القدرات والتشخيص</button>
+          <button id="agentDiagnostics" class="ghost">تشغيل التشخيص</button>
+          <button id="agentRepos" class="ghost">جرد مستودعات GitHub</button>
+        </div>
+        <div class="row">
+          <div>
+            <label for="agentLegalQuery">بحث في التشريعات اليمنية</label>
+            <input id="agentLegalQuery" placeholder="مثال: قانون الإثبات">
+            <button id="agentLegalRun" style="margin-top:8px">بحث قانوني</button>
+          </div>
+          <div>
+            <label for="agentCaseText">تصنيف دعوى (تحليل أولي)</label>
+            <textarea id="agentCaseText" placeholder="أدخل نص الوقائع والطلبات..."></textarea>
+            <button id="agentClassify" style="margin-top:8px">تصنيف الدعوى</button>
+          </div>
+        </div>
+        <div>
+          <label for="agentFile">استخراج نص وثيقة دون حفظها</label>
+          <input id="agentFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.docx,.txt">
+          <button id="agentExtract" style="margin-top:8px">استخراج النص</button>
+        </div>
+        <div id="agentTaskResult" class="muted" style="margin-top:14px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+      </section>
       <div class="card"><h2>سجل التدقيق ومراقبة الطلبات</h2>
         <div class="row">
           <div><label>تصفية حسب الكيان</label>
@@ -343,6 +371,7 @@ async function start(){
   if (can('users.read')) jobs.push(loadUsers());
   if (can('sections.read')) jobs.push(loadRoles());
   if (can('portal.admin')) jobs.push(loadPagePerms());
+  if (ME.role === 'owner') { $('#agentRuntimeCard').classList.remove('hidden'); }
   await Promise.all(jobs);
 }
 
@@ -525,11 +554,42 @@ function showTab(name){
   ['sections','laws','articles','users','roles','pages','monitor','backup'].forEach(t =>
     $('#tab-' + t).classList.toggle('hidden', t !== name));
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab===name));
-  if (name === 'monitor') loadMonitor();
+  if (name === 'monitor') { loadMonitor(); if (ME && ME.role === 'owner') loadAgentConsole(); }
   if (name === 'backup') loadBackup();
   if (name === 'pages') loadPagePerms();
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+
+async function loadAgentConsole(){
+  const panel = $('#agentRuntimeCard');
+  if (!panel || !ME || ME.role !== 'owner') return;
+  panel.classList.remove('hidden');
+  try {
+    const data = await api('/admin/agent/capabilities');
+    const rows = (data.capabilities || []).map(item =>
+      '<div style="padding:6px 0;border-bottom:1px solid var(--line)"><b>' +
+      esc(item.label) + '</b> — ' + (item.available ? 'متاحة' : 'غير مفعلة') +
+      ' <span class="muted">(' + esc(item.mode) + ')</span></div>'
+    ).join('');
+    $('#agentCapabilities').innerHTML = '<b>حالة التشغيل: ' + esc(data.runtime) +
+      '</b><div style="margin-top:8px">' + rows + '</div>';
+  } catch (e) {
+    $('#agentCapabilities').textContent = 'تعذر تحميل القدرات: ' + e.message;
+  }
+}
+async function runAgentOperation(payload){
+  const out = $('#agentTaskResult');
+  out.textContent = 'جارٍ التنفيذ…';
+  try {
+    const data = await api('/admin/agent/execute', {
+      method: 'POST', body: JSON.stringify(payload)
+    });
+    out.textContent = JSON.stringify(data, null, 2);
+  } catch (e) {
+    out.textContent = 'تعذر التنفيذ: ' + e.message;
+  }
+}
 
 // --- مراقبة النظام ---
 async function loadMonitor(){
@@ -569,6 +629,29 @@ $('#lAdd').onclick = addLaw;
 $('#aLoad').onclick = loadArticles;
 $('#nuAdd').onclick = addUser;
 $('#monReload').onclick = loadMonitor;
+
+$('#agentRefresh').onclick = async () => { await loadAgentConsole(); await runAgentOperation({operation:'diagnostics'}); };
+$('#agentDiagnostics').onclick = () => runAgentOperation({operation:'diagnostics'});
+$('#agentRepos').onclick = () => runAgentOperation({operation:'repository_inventory'});
+$('#agentLegalRun').onclick = () => runAgentOperation({
+  operation:'legal_search', query:$('#agentLegalQuery').value.trim(), top_k:8
+});
+$('#agentClassify').onclick = () => runAgentOperation({
+  operation:'case_classification', case_text:$('#agentCaseText').value.trim()
+});
+$('#agentExtract').onclick = async () => {
+  const file = $('#agentFile').files[0];
+  if (!file) return msg('اختر ملفاً أولاً', 'err');
+  if (file.size > 25 * 1024 * 1024) return msg('الحد الأقصى لحجم الملف 25 ميغابايت', 'err');
+  const reader = new FileReader();
+  reader.onload = () => {
+    const encoded = String(reader.result || '').split(',')[1] || '';
+    runAgentOperation({operation:'document_extraction', filename:file.name, file_base64:encoded});
+  };
+  reader.onerror = () => msg('تعذر قراءة الملف محلياً', 'err');
+  reader.readAsDataURL(file);
+};
+
 $('#monEntity').onchange = loadAudit;
 $('#bkExport').onclick = exportBackup;
 $('#bkDryRun').onclick = () => restoreBackup(true);

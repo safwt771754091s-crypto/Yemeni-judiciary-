@@ -120,6 +120,9 @@ class Settings(BaseSettings):
     n8n_webhook_url: str | None = None
     n8n_hmac_secret: str | None = None
 
+    # --- read-only GitHub repository inventory ---
+    github_owner: str = "safwt771754091s-crypto"
+
     # --- uploads ---
     max_upload_mb: int = 25
     upload_dir: str = "./var/uploads"
