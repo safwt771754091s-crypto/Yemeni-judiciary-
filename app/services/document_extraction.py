@@ -42,6 +42,7 @@ TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".csv", ".json", ".rtf"}
 SUPPORTED_SUFFIXES = PDF_SUFFIXES | IMAGE_SUFFIXES | DOCX_SUFFIXES | TEXT_SUFFIXES
 
 # Bound decompression and image allocation for untrusted case-file uploads.
+_PDF_MAX_PAGES = 300
 _DOCX_XML_MAX_PARTS = 256
 _DOCX_XML_MAX_PART_BYTES = 20 * 1024 * 1024
 _DOCX_XML_MAX_TOTAL_BYTES = 50 * 1024 * 1024
@@ -332,6 +333,11 @@ def _extract_pdf(data: bytes, result: ExtractionResult) -> None:
     document = pymupdf.open(stream=data, filetype="pdf")
     try:
         result.page_count = document.page_count
+        if result.page_count > _PDF_MAX_PAGES:
+            raise ExtractionError(
+                f"ملف PDF يتجاوز الحد الآمن البالغ {_PDF_MAX_PAGES} صفحة. "
+                "يرجى تقسيم الملف إلى أجزاء أصغر."
+            )
         ocr_pages: list[int] = []
         unreadable_pages: list[int] = []
         ocr_errors: list[str] = []
@@ -386,6 +392,13 @@ def _ocr_pdf_page(
     try:
         import pymupdf
 
+        rect = page.rect
+        scale = settings.ocr_dpi / 72
+        if rect.width <= 0 or rect.height <= 0 or rect.width * rect.height * scale * scale > _IMAGE_MAX_PIXELS:
+            message = "أبعاد صفحة PDF تتجاوز الحد الآمن للتصيير قبل OCR."
+            if errors is not None:
+                errors.append(message)
+            return ""
         pixmap = page.get_pixmap(dpi=settings.ocr_dpi, colorspace=pymupdf.csGRAY)
         image = _pixmap_to_image(pixmap)
         return _clean_page_text(_ocr_image(image))
