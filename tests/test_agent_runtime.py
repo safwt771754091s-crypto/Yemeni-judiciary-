@@ -1,11 +1,13 @@
 """Tests for the bounded unified-agent runtime."""
 from __future__ import annotations
 
+import base64
 from types import SimpleNamespace
 
 import pytest
 
 from app.services import agent_runtime
+
 
 def test_capability_status_does_not_claim_unconfigured_integrations(monkeypatch):
     monkeypatch.setattr(
@@ -95,20 +97,19 @@ async def test_public_github_inventory_returns_metadata_only(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_document_extraction_accepts_arabic_filename(monkeypatch):
-    import base64
+    fake_result = SimpleNamespace(
+        filename="محضر جلسة.txt",
+        ok=True,
+        text="نص المحضر",
+        char_count=9,
+        page_count=1,
+        used_ocr=False,
+        pages=[],
+        warnings=[],
+        error=None,
+    )
 
-    class FakeResult:
-        filename = "محضر جلسة.txt"
-        ok = True
-        text = "نص المحضر"
-        char_count = 9
-        page_count = 1
-        used_ocr = False
-        pages = []
-        warnings = []
-        error = None
-
-    monkeypatch.setattr(agent_runtime, "extract_from_bytes", lambda *args: FakeResult())
+    monkeypatch.setattr(agent_runtime, "extract_from_bytes", lambda *args: fake_result)
     monkeypatch.setattr(agent_runtime, "ocr_status", lambda: {"available": True})
     result = await agent_runtime.execute_task(
         agent_runtime.AgentTask(
@@ -130,7 +131,11 @@ async def test_case_classification_serializes_existing_result_contract(monkeypat
         def model_dump(self):
             return {"case_type": "مدني", "confidence": 0.82}
 
-    monkeypatch.setattr(agent_runtime.intake_service, "classify", lambda text, **kwargs: Classification())
+    monkeypatch.setattr(
+        agent_runtime.intake_service,
+        "classify",
+        lambda text, **kwargs: Classification(),
+    )
     result = await agent_runtime.execute_task(
         agent_runtime.AgentTask(
             operation="case_classification",
