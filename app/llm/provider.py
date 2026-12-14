@@ -618,17 +618,18 @@ class OpenAIProvider:
 
     name = "openai"
 
-    def __init__(self, *, base_url: str | None = None, name: str = "openai") -> None:
+    def __init__(self, *, base_url: str | None = None, name: str = "openai", api_key: str | None = None, model: str | None = None) -> None:
         try:
             from openai import AsyncOpenAI
         except ImportError as exc:  # pragma: no cover - optional dependency
             raise LLMError("مكتبة openai غير مثبتة", details="pip install openai") from exc
-        if not settings.llm_api_key:
-            raise LLMError("LLM_PROVIDER=openai يتطلب LLM_API_KEY")
+        resolved_api_key = api_key or settings.llm_api_key
+        if not resolved_api_key:
+            raise LLMError("مزود النموذج يتطلب مفتاح API صالحاً")
         self.name = name
-        self.model = settings.llm_model
+        self.model = model or settings.llm_model
         self._client = AsyncOpenAI(
-            api_key=settings.llm_api_key,
+            api_key=resolved_api_key,
             base_url=base_url or settings.llm_base_url or None,
             timeout=settings.llm_timeout_seconds,
         )
@@ -741,6 +742,18 @@ def build_llm_provider() -> LLMProvider:
         return _maybe_with_fallback(
             OpenAIProvider(base_url=settings.llm_base_url, name="openai_compatible"),
             "openai_compatible",
+        )
+    if provider == "gemini":
+        if not settings.gemini_api_key:
+            raise LLMError("LLM_PROVIDER=gemini يتطلب GEMINI_API_KEY")
+        return _maybe_with_fallback(
+            OpenAIProvider(
+                base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+                name="gemini",
+                api_key=settings.gemini_api_key,
+                model=settings.gemini_llm_model,
+            ),
+            "gemini",
         )
     if provider == "anthropic":
         return _maybe_with_fallback(AnthropicProvider(), "anthropic")
