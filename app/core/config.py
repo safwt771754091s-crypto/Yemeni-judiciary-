@@ -145,6 +145,8 @@ class Settings(BaseSettings):
     ocr_service_token: str | None = None
     # Bound remote OCR waits so a sleeping free worker cannot stall every PDF page.
     ocr_service_timeout_seconds: float = 25.0
+    # Prefer the private local vision OCR worker over API-container Tesseract.
+    ocr_remote_primary: bool = False
     # A PDF page whose embedded text layer yields fewer characters than this is
     # re-read with OCR (typical of scanned filings).
     pdf_text_min_chars: int = 80
