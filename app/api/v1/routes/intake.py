@@ -28,6 +28,7 @@ from app.schemas.intake import (
     CaseExtractResponse,
     IntakeResponse,
 )
+from app.services.agent_runtime import run_intake_agent
 from app.services.document_extraction import SUPPORTED_SUFFIXES, ocr_status
 from app.services.intake import (
     describe_routing,
@@ -110,14 +111,16 @@ async def submit_intake(
             "لم يتم إرسال أي ملف أو نص. ارفع أوراق القضية أو أرسل حقل text."
         )
 
-    documents, doc_warnings = intake_service.read_documents(payloads)
-    warnings.extend(doc_warnings)
+    # The unified agent now owns the upload analysis path: OCR, extraction,
+    # classification, and gap review run automatically for every submitted file.
+    agent_result = await run_intake_agent(payloads, text, declared_case_type)
+    documents = agent_result["documents"]
+    warnings.extend(agent_result["warnings"])
 
     # 2. combine + structure ----------------------------------------------
-    # The combined text is built before the per-document full text is dropped:
-    # the response keeps only a preview by default to stay small, but the
-    # pipeline needs the whole document.
-    combined = intake_service.combine_text(documents, text)
+    # Keep the complete text for the pipeline before dropping document bodies
+    # from the response payload.
+    combined = agent_result["combined_text"]
     if not include_full_text:
         for document in documents:
             document.text = None
@@ -140,21 +143,22 @@ async def submit_intake(
                 "حقل text، أو ارفع ملفاً يحتوي نصاً قابلاً للتحديد. هذه مشكلة في "
                 "بيئة النشر لا في الملف."
             )
-        raise ValidationError(
-            "تعذّر استخراج أي نص من الملفات المرفوعة. لا نص في الملفات ولم يُستخرج "
-            "شيء بالتعرّف الضوئي؛ يُرجى إعادة تصويرها بجودة أعلى، أو إرسال نص "
-            "القضية في حقل text."
+        diagnostics = "؛ ".join(warnings[-6:])[:1200]
+        message = (
+            "تعذّر استخراج نص القضية. لم تتمكن محركات OCR من استعادة نص قابل للاستخدام؛ "
+            "تحقق من استجابة خدمة OCR وجودة الصفحات، أو أرسل نص القضية في حقل text."
         )
+        if diagnostics:
+            message += f" تفاصيل المعالجة: {diagnostics}"
+        raise ValidationError(message)
     if len(combined) > settings.max_case_text_chars:
         combined = combined[: settings.max_case_text_chars]
         warnings.append("تم اقتطاع النص لطوله الشديد؛ راجع الحقول المستخرجة بعناية.")
 
-    details = intake_service.extractor.extract(combined)
+    details = agent_result["details"]
+    classification = agent_result["classification"]
 
-    # 3. classify ----------------------------------------------------------
-    classification = intake_service.classify(
-        combined, declared_case_type=declared_case_type, details=details
-    )
+    # 3. optional LLM refinement ------------------------------------------
     if use_llm_classification:
         classification = await _refine_classification(classification, combined, warnings)
 
