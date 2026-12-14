@@ -76,10 +76,11 @@ class Settings(BaseSettings):
     llm_embeddings_timeout_seconds: float = 60.0
 
     # --- llm ---
-    llm_provider: Literal["mock", "openai", "anthropic", "openai_compatible"] = "mock"
+    llm_provider: Literal["mock", "openai", "anthropic", "openai_compatible", "gemini"] = "mock"
     llm_model: str = "gpt-4o"
     llm_api_key: str | None = None
     llm_base_url: str | None = None
+    gemini_llm_model: str = "gemini-2.5-flash"
     llm_temperature: float = 0.0
     llm_max_tokens: int = 4096
     llm_timeout_seconds: float = 120.0
@@ -283,7 +284,12 @@ class Settings(BaseSettings):
         per-instance in-memory store and every account disappears on a cold
         start.
         """
-        self.gemini_api_key = self.gemini_api_key or os.environ.get("GOOGLE_API_KEY") or None
+        self.gemini_api_key = (
+            self.gemini_api_key
+            or os.environ.get("GEMINI_API_KEY")
+            or os.environ.get("GOOGLE_API_KEY")
+            or None
+        )
         for name in (
             "NEON_DATABASE_URL",
             "DATABASE_URL",
