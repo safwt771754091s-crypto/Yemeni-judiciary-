@@ -18,7 +18,7 @@ def test_capability_status_does_not_claim_unconfigured_integrations(monkeypatch)
     capabilities = {item["id"]: item for item in result["capabilities"]}
     assert capabilities["diagnostics"]["available"] is True
     assert capabilities["document_extraction"]["available"] is False
-    assert capabilities["repository_inventory"]["available"] is False
+    assert capabilities["repository_inventory"]["available"] is True
     assert capabilities["autonomous_code_repair"]["available"] is False
     assert result["constraints"]["final_judgment_authority"] is False
     assert result["constraints"]["case_record_mutations"] is False
@@ -53,3 +53,76 @@ async def test_classification_requires_substantive_text():
         await agent_runtime.execute_task(
             agent_runtime.AgentTask(operation="case_classification", case_text="دعوى")
         )
+
+
+
+@pytest.mark.asyncio
+async def test_public_github_inventory_returns_metadata_only(monkeypatch):
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return [{
+                "name": "ocr-services",
+                "full_name": "safwt771754091s-crypto/ocr-services",
+                "html_url": "https://github.com/safwt771754091s-crypto/ocr-services",
+                "visibility": "public",
+                "default_branch": "main",
+                "language": "Python",
+                "license": {"spdx_id": "MIT"},
+                "updated_at": "2026-12-01T00:00:00Z",
+                "archived": False,
+                "fork": False,
+            }]
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, *args, **kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr(agent_runtime.httpx, "AsyncClient", FakeClient)
+    result = await agent_runtime.execute_task(
+        agent_runtime.AgentTask(operation="repository_inventory")
+    )
+    assert result["count"] == 1
+    assert result["repositories"][0]["license"] == "MIT"
+    assert result["scope"] == "metadata_only_no_source_download_no_code_execution"
+
+
+@pytest.mark.asyncio
+async def test_document_extraction_accepts_arabic_filename(monkeypatch):
+    import base64
+
+    class FakeResult:
+        filename = "محضر جلسة.txt"
+        ok = True
+        text = "نص المحضر"
+        char_count = 9
+        page_count = 1
+        used_ocr = False
+        pages = []
+        warnings = []
+        error = None
+
+    monkeypatch.setattr(agent_runtime, "extract_from_bytes", lambda *args: FakeResult())
+    monkeypatch.setattr(agent_runtime, "ocr_status", lambda: {"available": True})
+    result = await agent_runtime.execute_task(
+        agent_runtime.AgentTask(
+            operation="document_extraction",
+            filename="محضر جلسة.txt",
+            file_base64=base64.b64encode(b"test").decode("ascii"),
+        )
+    )
+    assert result["ok"] is True
+    assert result["persisted"] is False
