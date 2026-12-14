@@ -126,3 +126,21 @@ async def test_document_extraction_accepts_arabic_filename(monkeypatch):
     )
     assert result["ok"] is True
     assert result["persisted"] is False
+
+
+
+@pytest.mark.asyncio
+async def test_case_classification_serializes_existing_result_contract(monkeypatch):
+    class Classification:
+        def model_dump(self):
+            return {"case_type": "مدني", "confidence": 0.82}
+
+    monkeypatch.setattr(agent_runtime.intake_service, "classify", lambda text: Classification())
+    result = await agent_runtime.execute_task(
+        agent_runtime.AgentTask(
+            operation="case_classification",
+            case_text="وقائع دعوى مدنية بين المدعي والمدعى عليه مع طلب إلزام بالسداد",
+        )
+    )
+    assert result["classification"]["case_type"] == "مدني"
+    assert "مراجعة المختص" in result["notice"]
