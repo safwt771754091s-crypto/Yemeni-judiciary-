@@ -2,6 +2,8 @@
 # docker compose -f docker-compose.yml -f docker-compose.local-ai.yml up -d --build
 services:
   api:
+    ports:
+      - "127.0.0.1:8000:8000"
     environment:
       NEON_DATABASE_URL: postgresql://${POSTGRES_USER:-legal}:${POSTGRES_PASSWORD:-local-dev-only-change-me}@postgres:5432/${POSTGRES_DB:-legal_ai}
       CANONICAL_HOST: ""
@@ -55,6 +57,14 @@ services:
       - local_ai_ollama:/root/.ollama
     ports:
       - "127.0.0.1:11434:11434"
+    restart: unless-stopped
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["public-access"]
+    command: ["tunnel", "--no-autoupdate", "run", "--token", "${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}"]
+    depends_on:
+      - api
     restart: unless-stopped
 
 volumes:
