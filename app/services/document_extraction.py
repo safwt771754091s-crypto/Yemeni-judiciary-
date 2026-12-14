@@ -242,9 +242,9 @@ def _ocr_image(image: object) -> str:
 def _remote_ocr_image(image: object) -> str:
     """Send one rasterized page to the private, stateless Docker OCR worker."""
     import json
-    import uuid
     import urllib.error
     import urllib.request
+    import uuid
 
     from PIL import Image
 
