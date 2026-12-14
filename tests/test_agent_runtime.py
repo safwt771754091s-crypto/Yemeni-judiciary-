@@ -123,10 +123,14 @@ async def test_document_extraction_accepts_arabic_filename(monkeypatch):
 @pytest.mark.asyncio
 async def test_case_classification_serializes_existing_result_contract(monkeypatch):
     class Classification:
+        requires_review = False
+        criminal_flag = False
+        confidence = 0.82
+
         def model_dump(self):
             return {"case_type": "مدني", "confidence": 0.82}
 
-    monkeypatch.setattr(agent_runtime.intake_service, "classify", lambda text: Classification())
+    monkeypatch.setattr(agent_runtime.intake_service, "classify", lambda text, **kwargs: Classification())
     result = await agent_runtime.execute_task(
         agent_runtime.AgentTask(
             operation="case_classification",
@@ -134,4 +138,6 @@ async def test_case_classification_serializes_existing_result_contract(monkeypat
         )
     )
     assert result["classification"]["case_type"] == "مدني"
-    assert "مراجعة المختص" in result["notice"]
+    assert "extracted_case_details" in result
+    assert "required_human_review" in result
+    assert "لا يصدر حكماً" in result["notice"]
