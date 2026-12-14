@@ -6,7 +6,6 @@ issues a final ruling.
 """
 from __future__ import annotations
 
-import base64
 import binascii
 from typing import Any
 
@@ -99,9 +98,8 @@ async def execute_task(task: AgentTask) -> dict[str, Any]:
         if not task.filename or not task.file_base64:
             raise ValueError("يلزم إرسال اسم الملف ومحتواه بترميز Base64.")
         import re
-        import base64
 
-        filename = task.filename.rsplit("/", 1)[-1].rsplit("\\\\", 1)[-1]
+        filename = task.filename.replace("\\\\", "/").rsplit("/", 1)[-1]
         if not re.fullmatch(r"[\\w. -]{1,255}", filename, flags=re.UNICODE):
             raise ValueError("اسم الملف غير صالح.")
         from pathlib import Path
