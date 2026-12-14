@@ -101,7 +101,7 @@ def _tesseract_available() -> bool:
 
 
 def _gemini_available() -> bool:
-    return bool(settings.gemini_api_key)
+    return settings.ocr_cloud_fallback_enabled and bool(settings.gemini_api_key)
 
 
 def _remote_ocr_available() -> bool:
@@ -219,7 +219,7 @@ def _gemini_ocr_image(image: object) -> str:
 
 
 def _ocr_image(image: object) -> str:
-    """Prefer local Tesseract, then remote OCR, and fall back to Gemini on failure."""
+    """Prefer local Tesseract and the private local worker; cloud OCR is opt-in."""
     if _tesseract_available():
         try:
             import pytesseract
@@ -231,7 +231,7 @@ def _ocr_image(image: object) -> str:
             if _letter_count(text) >= settings.pdf_text_min_chars:
                 return text
         except Exception as exc:
-            logger.warning("Tesseract OCR failed; trying remote/Gemini OCR: %s", exc)
+            logger.warning("Local Tesseract OCR failed; trying the private local OCR worker: %s", exc.__class__.__name__)
 
     remote_error: Exception | None = None
     if _remote_ocr_available():
@@ -242,7 +242,7 @@ def _ocr_image(image: object) -> str:
             remote_error = RuntimeError("خدمة OCR الخاصة أعادت نصاً فارغاً")
         except Exception as exc:
             remote_error = exc
-            logger.warning("Private OCR failed; trying Gemini Vision fallback: %s", exc)
+            logger.warning("Private local OCR worker failed: %s", exc.__class__.__name__)
 
     if _gemini_available():
         try:
@@ -257,9 +257,10 @@ def _ocr_image(image: object) -> str:
 
     if remote_error is not None:
         raise RuntimeError(
-            f"فشلت خدمة OCR الخاصة ولا يوجد بديل Gemini مضبوط: {remote_error}"
+            "فشل OCR المحلي؛ لم يُفعّل بديل OCR السحابي. "
+            f"تفاصيل الخدمة المحلية: {str(remote_error)[:250]}"
         ) from None
-    raise RuntimeError("لا يوجد محرّك OCR متاح على الخادم")
+    raise RuntimeError("لا يوجد محرّك OCR محلي متاح على الخادم")
 
 def _remote_ocr_image(image: object) -> str:
     """Send one rasterized page to the private, stateless Docker OCR worker."""

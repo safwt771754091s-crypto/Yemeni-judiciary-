@@ -97,6 +97,30 @@ async def test_unreadable_scan_blames_the_scan(client, monkeypatch):
     assert "إعادة تصويرها" in message
 
 
+async def test_provider_failure_details_are_returned_to_the_clerk(client, monkeypatch):
+    """A configured provider that times out/returns 503 is not a bad scan."""
+    monkeypatch.setattr(
+        intake_route,
+        "ocr_status",
+        lambda: {"enabled": True, "available": True, "languages": ["ara"]},
+    )
+
+    def fail_provider(image):
+        raise RuntimeError("Gemini Vision OCR returned HTTP 503: temporary overload")
+
+    monkeypatch.setattr(document_extraction, "_ocr_image", fail_provider)
+    response = await client.post(
+        "/api/v1/cases/intake",
+        headers=await _auth_headers(client),
+        files={"files": ("scan.pdf", _scanned_pdf(), "application/pdf")},
+        data={"generate_judgment": "false"},
+    )
+    assert response.status_code == 422, response.text
+    message = response.json()["error"]["message"]
+    assert "HTTP 503" in message
+    assert "Gemini Vision OCR" in message
+
+
 async def test_disabled_ocr_is_not_blamed_on_the_scan(client, monkeypatch):
     """With OCR switched off, the message must not claim OCR was tried."""
     monkeypatch.setattr(intake_route.settings, "ocr_enabled", False)
