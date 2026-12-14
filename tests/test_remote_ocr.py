@@ -11,9 +11,9 @@ from app.services import document_extraction
 
 
 def test_remote_ocr_posts_image_with_bearer_auth(monkeypatch):
-    settings.ocr_service_url = "https://private-ocr.example"
-    settings.ocr_service_token = "test-token"
-    settings.ocr_service_timeout_seconds = 7
+    monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
+    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
+    monkeypatch.setattr(settings, "ocr_service_timeout_seconds", 7)
     captured = {}
 
     class Response:
@@ -50,9 +50,9 @@ def test_remote_ocr_posts_image_with_bearer_auth(monkeypatch):
 
 
 def test_remote_ocr_is_counted_as_available_engine(monkeypatch):
-    settings.ocr_enabled = True
-    settings.ocr_service_url = "https://private-ocr.example"
-    settings.ocr_service_token = "test-token"
+    monkeypatch.setattr(settings, "ocr_enabled", True)
+    monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
+    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
     monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: False)
     monkeypatch.setattr(document_extraction, "_gemini_available", lambda: False)
 
@@ -63,9 +63,9 @@ def test_remote_ocr_is_counted_as_available_engine(monkeypatch):
 
 
 def test_remote_ocr_failure_does_not_fall_back_to_gemini(monkeypatch):
-    settings.ocr_service_url = "https://private-ocr.example"
-    settings.ocr_service_token = "test-token"
-    settings.gemini_api_key = "configured-but-not-used"
+    monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
+    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
+    monkeypatch.setattr(settings, "gemini_api_key", "configured-but-not-used")
     monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: False)
     monkeypatch.setattr(
         document_extraction, "_remote_ocr_image",
