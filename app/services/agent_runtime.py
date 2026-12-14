@@ -10,11 +10,14 @@ import base64
 import binascii
 import re
 from pathlib import Path
+
+import httpx
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
+from starlette.concurrency import run_in_threadpool
 from app.schemas.legal import RetrievalQuery
 from app.services.agent_ops import run_diagnostics
 from app.services.document_extraction import (
@@ -40,7 +43,7 @@ CAPABILITIES: list[dict[str, Any]] = [
     {"id": "legal_search", "label": "البحث في التشريعات اليمنية", "enabled": True, "mode": "read_only"},
     {"id": "case_classification", "label": "تصنيف الدعوى", "enabled": True, "mode": "analysis_only"},
     {"id": "document_extraction", "label": "استخراج نصوص الوثائق وOCR", "enabled": True, "mode": "no_persistence"},
-    {"id": "repository_inventory", "label": "فهرسة مستودعات GitHub", "enabled": False, "mode": "requires_github_app"},
+    {"id": "repository_inventory", "label": "جرد مستودعات GitHub العامة", "enabled": True, "mode": "read_only_public_api"},
     {"id": "autonomous_code_repair", "label": "إصلاح الأكواد آلياً", "enabled": False, "mode": "requires_isolated_runner_and_review"},
     {"id": "workflow_automation", "label": "تشغيل الأتمتة الخارجية", "enabled": False, "mode": "requires_verified_provider_configuration"},
     {"id": "production_changes", "label": "تغييرات الإنتاج والبيانات", "enabled": False, "mode": "human_approval_required"},
@@ -56,7 +59,7 @@ def capability_status() -> dict[str, Any]:
         "capabilities": [
             {**item, "available": (
                 bool(ocr.get("available")) if item["id"] == "document_extraction"
-                else item["enabled"]
+                else (bool(settings.github_owner) if item["id"] == "repository_inventory" else item["enabled"])
             )}
             for item in CAPABILITIES
         ],
@@ -90,11 +93,54 @@ async def execute_task(task: AgentTask) -> dict[str, Any]:
             "notice": "نتائج بحث مساعدة؛ يجب التحقق من النص الرسمي وسريانه قبل الاستناد القضائي.",
         }
 
+    if task.operation == "repository_inventory":
+        owner = settings.github_owner.strip()
+        if not owner:
+            raise ValueError("لم يتم تحديد مالك مستودعات GitHub في إعدادات المنصة.")
+        headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+        if settings.github_api_token:
+            headers["Authorization"] = f"Bearer {settings.github_api_token}"
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
+            response = await client.get(
+                f"https://api.github.com/users/{owner}/repos",
+                params={"type": "owner", "per_page": 100, "sort": "updated"},
+                headers=headers,
+            )
+        if response.status_code == 403:
+            raise ValueError("رفض GitHub الطلب أو تم تجاوز حد الطلبات؛ أعد المحاولة لاحقاً أو اربط رمز قراءة محدود الصلاحيات.")
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, list):
+            raise ValueError("استجابة GitHub غير متوقعة.")
+        repositories = [
+            {
+                "name": item.get("name"),
+                "full_name": item.get("full_name"),
+                "url": item.get("html_url"),
+                "visibility": item.get("visibility", "public"),
+                "default_branch": item.get("default_branch"),
+                "language": item.get("language"),
+                "license": (item.get("license") or {}).get("spdx_id"),
+                "updated_at": item.get("updated_at"),
+                "archived": bool(item.get("archived")),
+            }
+            for item in payload[:100]
+            if isinstance(item, dict) and not item.get("fork", False)
+        ]
+        return {
+            "operation": task.operation,
+            "owner": owner,
+            "count": len(repositories),
+            "repositories": repositories,
+            "scope": "metadata_only_no_source_download_no_code_execution",
+            "notice": "هذا جرد للبيانات الوصفية فقط؛ فحص الشيفرة والتراخيص والتبعيات يتطلب مرحلة فهرسة مستقلة.",
+        }
+
     if task.operation == "case_classification":
         text = (task.case_text or "").strip()
         if len(text) < 20:
             raise ValueError("أدخل نصاً كافياً لتصنيف الدعوى (20 حرفاً على الأقل).")
-        result = intake_service.classify(text)
+        result = await run_in_threadpool(intake_service.classify, text)
         return {
             "operation": task.operation,
             "classification": result.model_dump(mode="json"),
@@ -106,7 +152,7 @@ async def execute_task(task: AgentTask) -> dict[str, Any]:
             raise ValueError("يلزم إرسال اسم الملف ومحتواه بترميز Base64.")
 
         filename = task.filename.replace("\\", "/").rsplit("/", 1)[-1]
-        if not re.fullmatch(r"[\\w. -]{1,255}", filename, flags=re.UNICODE):
+        if not re.fullmatch(r"[\w. -]{1,255}", filename, flags=re.UNICODE):
             raise ValueError("اسم الملف غير صالح.")
         if Path(filename).suffix.lower() not in SUPPORTED_SUFFIXES:
             raise ValueError("صيغة الملف غير مدعومة.")
@@ -116,7 +162,7 @@ async def execute_task(task: AgentTask) -> dict[str, Any]:
             raise ValueError("محتوى الملف ليس Base64 صالحاً.") from None
         if not raw or len(raw) > settings.max_upload_mb * 1024 * 1024:
             raise ValueError(f"حجم الملف يجب ألا يتجاوز {settings.max_upload_mb} ميغابايت.")
-        result = extract_from_bytes(filename, raw)
+        result = await run_in_threadpool(extract_from_bytes, filename, raw)
         return {
             "operation": task.operation,
             "filename": result.filename,
