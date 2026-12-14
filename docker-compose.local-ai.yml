@@ -3,6 +3,7 @@
 services:
   api:
     environment:
+      NEON_DATABASE_URL: postgresql://legal:legal@postgres:5432/legal_ai
       OCR_SERVICE_URL: http://nuqta-ocr:8080
       OCR_SERVICE_TOKEN: ${OCR_SERVICE_TOKEN:?Set OCR_SERVICE_TOKEN in .env}
       LLM_PROVIDER: openai_compatible
@@ -12,6 +13,8 @@ services:
       LLM_OFFLINE_FALLBACK: "false"
       EMBEDDING_PROVIDER: hash
     depends_on:
+      postgres:
+        condition: service_healthy
       nuqta-ocr:
         condition: service_healthy
       ollama:
