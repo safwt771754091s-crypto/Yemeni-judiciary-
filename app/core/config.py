@@ -140,6 +140,8 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     gemini_ocr_model: str = "gemini-3.8-flash"
     gemini_ocr_timeout_seconds: float = 45.0
+    # Cloud OCR is opt-in; local Tesseract must remain usable without internet/API calls.
+    ocr_cloud_fallback_enabled: bool = False
     # Private stateless Docker OCR worker (used on serverless hosts without Tesseract).
     ocr_service_url: str | None = None
     ocr_service_token: str | None = None
