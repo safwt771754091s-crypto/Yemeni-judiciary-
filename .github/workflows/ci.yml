@@ -40,7 +40,7 @@ jobs:
             tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng fonts-noto-core
 
       - name: Lint
-        run: python -m ruff check app scripts tests tools
+        run: python -m ruff check app scripts tests tools services/local-ai
 
       - name: Offline search index is current
         # The offline search box ships app/static/legal-index.json and its
