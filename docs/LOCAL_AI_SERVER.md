@@ -14,7 +14,7 @@
 
 المتطلبات: Docker Engine وDocker Compose، وذاكرة RAM ومساحة تخزين كافيتان. يفضّل GPU متوافق لتسريع OCR والنموذج اللغوي؛ يمكن أن يعمل CPU لكن المعالجة قد تكون بطيئة.
 
-1. أنشئ ملف .env بالطريقة المعتادة للمنصة، واضبط أسرار الإنتاج الفريدة مثل JWT_SECRET وOWNER_PASSWORD، ثم أضف قيمة سرية عشوائية في OCR_SERVICE_TOKEN. لا تضع القيم السرية في GitHub أو في ملفات عامة.
+1. أنشئ ملف .env بالطريقة المعتادة للمنصة، واضبط APP_ENV=production وCANONICAL_HOST فارغاً لهذا النمط المستضاف ذاتياً، وJWT_SECRET وOWNER_PASSWORD فريدين. اضبط POSTGRES_PASSWORD وOCR_SERVICE_TOKEN بقيمتين عشوائيتين؛ لتوليد كلمة مرور قاعدة آمنة داخل رابط الاتصال استخدم openssl rand -hex 32. لا تضع القيم السرية في GitHub أو في ملفات عامة.
 2. شغّل المنصة مع طبقة الخدمات المحلية:
 
    docker compose -f docker-compose.yml -f docker-compose.local-ai.yml up -d --build
