@@ -100,15 +100,22 @@ async def execute_task(task: AgentTask) -> dict[str, Any]:
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
         if settings.github_api_token:
             headers["Authorization"] = f"Bearer {settings.github_api_token}"
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
-            response = await client.get(
-                f"https://api.github.com/users/{owner}/repos",
-                params={"type": "owner", "per_page": 100, "sort": "updated"},
-                headers=headers,
-            )
-        if response.status_code == 403:
-            raise ValueError("رفض GitHub الطلب أو تم تجاوز حد الطلبات؛ أعد المحاولة لاحقاً أو اربط رمز قراءة محدود الصلاحيات.")
-        response.raise_for_status()
+        try:
+            async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
+                response = await client.get(
+                    f"https://api.github.com/users/{owner}/repos",
+                    params={"type": "owner", "per_page": 100, "sort": "updated"},
+                    headers=headers,
+                )
+                response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 403:
+                raise ValueError("رفض GitHub الطلب أو تم تجاوز حد الطلبات؛ أعد المحاولة لاحقاً أو اربط رمز قراءة محدود الصلاحيات.") from None
+            if exc.response.status_code == 404:
+                raise ValueError("لم يعثر GitHub على حساب المستودعات المحدد.") from None
+            raise ValueError(f"تعذر جرد مستودعات GitHub (HTTP {exc.response.status_code}).") from None
+        except httpx.HTTPError:
+            raise ValueError("تعذر الاتصال بـ GitHub حالياً؛ لم يتم تغيير أي بيانات.") from None
         payload = response.json()
         if not isinstance(payload, list):
             raise ValueError("استجابة GitHub غير متوقعة.")
