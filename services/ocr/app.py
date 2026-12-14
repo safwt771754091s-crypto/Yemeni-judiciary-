@@ -15,8 +15,7 @@ from ocr_engine.vision.validation import UploadRejected, validate_upload
 app = FastAPI(title="Judiciary Local Arabic OCR", docs_url=None, redoc_url=None)
 TOKEN = os.environ.get("OCR_SERVICE_TOKEN", "")
 MAX_BYTES = 15 * 1024 * 1024
-MAX_PIXELS = 40_000_000
-REQUEST_TIMEOUT_SECONDS = 120
+REQUEST_TIMEOUT_SECONDS = get_settings().request_timeout_seconds
 
 
 @app.get("/health")
