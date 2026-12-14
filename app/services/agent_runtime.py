@@ -6,7 +6,10 @@ issues a final ruling.
 """
 from __future__ import annotations
 
+import base64
 import binascii
+import re
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -14,7 +17,11 @@ from pydantic import BaseModel, Field
 from app.core.config import settings
 from app.schemas.legal import RetrievalQuery
 from app.services.agent_ops import run_diagnostics
-from app.services.document_extraction import SUPPORTED_SUFFIXES, extract_from_bytes, ocr_status
+from app.services.document_extraction import (
+    SUPPORTED_SUFFIXES,
+    extract_from_bytes,
+    ocr_status,
+)
 from app.services.intake import intake_service
 from app.services.retrieval import retrieval_service
 
@@ -97,12 +104,10 @@ async def execute_task(task: AgentTask) -> dict[str, Any]:
     if task.operation == "document_extraction":
         if not task.filename or not task.file_base64:
             raise ValueError("يلزم إرسال اسم الملف ومحتواه بترميز Base64.")
-        import re
 
-        filename = task.filename.replace("\\\\", "/").rsplit("/", 1)[-1]
+        filename = task.filename.replace("\\", "/").rsplit("/", 1)[-1]
         if not re.fullmatch(r"[\\w. -]{1,255}", filename, flags=re.UNICODE):
             raise ValueError("اسم الملف غير صالح.")
-        from pathlib import Path
         if Path(filename).suffix.lower() not in SUPPORTED_SUFFIXES:
             raise ValueError("صيغة الملف غير مدعومة.")
         try:
