@@ -101,7 +101,7 @@
         </div>
         <div class="card" id="adminCard" style="display:none">
           <h2>مراقبة النظام وسجل التدقيق</h2>
-          <div id="adminBody" class="muted">—</div>
+          <div id="adminBody" class="muted">—</div><div id="agentDiagnostics" class="muted" style="margin-top:18px">تشخيص الوكيل التقني لم يُشغّل بعد.</div>
         </div>
       </div>
       <div class="login-wrap" id="loginWrap" style="display:none">
@@ -483,6 +483,17 @@
         <h3>أحدث الأحداث</h3>
         <div class="table-wrap"><table><thead><tr><th>الكيان</th><th>الإجراء</th><th>المنفّذ</th><th>الوقت</th></tr></thead>
         <tbody>${auditRows || '<tr><td colspan="4" class="muted">لا أحداث.</td></tr>'}</tbody></table></div>`;
+      const agentBox = document.getElementById("agentDiagnostics");
+      try {
+        const agent = await P.api.get("/admin/agent/diagnostics");
+        const severityLabel = { critical: "حرج", warning: "تحذير", info: "معلومة" };
+        const findings = (agent.findings || []).map((f) =>
+          '<div class="info" style="margin:8px 0"><b>' + P.esc(severityLabel[f.severity] || f.severity) + " — " + P.esc(f.title) + '</b><p>' + P.esc(f.detail) + '</p><p class="muted">الإجراء المقترح: ' + P.esc(f.recommendation) + '</p></div>'
+        ).join("");
+        agentBox.innerHTML = '<h3>وكيل التشغيل الذكي · ' + P.esc(agent.status) + '</h3><p class="muted">فحص: ' + P.fmtDate(agent.checked_at) + ' · الوضع: قراءة فقط · لا تغييرات تلقائية</p>' + (findings || '<div class="info">لم يرصد الوكيل مشكلات ضمن الفحوصات المتاحة.</div>');
+      } catch (agentError) {
+        agentBox.innerHTML = '<div class="warn">تعذر تشغيل تشخيص الوكيل: ' + P.esc(agentError.message) + '</div>';
+      }
     } catch (e) {
       body.innerHTML = `<div class="muted">${P.esc(e.message)}</div>`;
     }
