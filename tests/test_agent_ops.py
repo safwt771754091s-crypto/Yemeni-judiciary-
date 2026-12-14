@@ -1,6 +1,8 @@
 """Tests for the read-only operational agent."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from app.services import agent_ops
@@ -12,6 +14,10 @@ async def test_diagnostics_never_claims_gemini_quota_is_valid(monkeypatch):
         return True
 
     monkeypatch.setattr(agent_ops.database, "healthy", healthy)
+    monkeypatch.setattr(agent_ops, "settings", SimpleNamespace(
+        database_enabled=True, ocr_enabled=True, llm_provider="mock",
+        llm_offline_fallback=True,
+    ))
     monkeypatch.setattr(
         agent_ops,
         "ocr_status",
@@ -35,7 +41,10 @@ async def test_diagnostics_flags_missing_durable_database_and_ocr(monkeypatch):
         return False
 
     monkeypatch.setattr(agent_ops.database, "healthy", unhealthy)
-    monkeypatch.setattr(agent_ops.settings, "database_enabled", False)
+    monkeypatch.setattr(agent_ops, "settings", SimpleNamespace(
+        database_enabled=False, ocr_enabled=True, llm_provider="mock",
+        llm_offline_fallback=True,
+    ))
     monkeypatch.setattr(
         agent_ops,
         "ocr_status",
