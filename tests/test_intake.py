@@ -12,6 +12,7 @@ import pytest
 
 from app.main import app
 from app.schemas.intake import CaseClassifyRequest, CaseExtractRequest
+from app.services.agent_runtime import run_intake_agent
 from app.services.auth import auth_service
 from app.services.case_details import case_details_extractor
 from app.services.intake import intake_service
@@ -116,6 +117,19 @@ class TestIntakeServiceAssembly:
         classification.criminal_flag = True
         gaps = intake_service.assess_gaps(details, classification)
         assert any("النيابة" in g for g in gaps)
+
+
+class TestAutomaticIntakeAgent:
+    async def test_agent_coordinates_extraction_classification_and_review(self):
+        result = await run_intake_agent(
+            [("دعوى.txt", FAMILY_FILING.encode("utf-8"), "text/plain")],
+            None,
+            None,
+        )
+        assert result["agent"] == "unified-judiciary-agent/intake"
+        assert result["classification"].case_type == "أسري"
+        assert result["details"].plaintiff_name == "فاطمة علي"
+        assert isinstance(result["review_gaps"], list)
 
 
 class TestIntakeApi:
