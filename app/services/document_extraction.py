@@ -178,8 +178,23 @@ def _gemini_ocr_image(image: object) -> str:
         with urllib.request.urlopen(request, timeout=settings.gemini_ocr_timeout_seconds) as response:
             result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        # Never include the request URL or key in logs/errors.
-        raise RuntimeError(f"Gemini Vision OCR returned HTTP {exc.code}") from None
+        # Google's response body contains the actionable API error. Never log
+        # request headers, URL parameters, or credentials.
+        try:
+            raw_error = exc.read(2048).decode("utf-8", errors="replace")
+            parsed_error = json.loads(raw_error) if raw_error else {}
+            detail = (
+                (parsed_error.get("error") or {}).get("message")
+                if isinstance(parsed_error, dict)
+                else None
+            )
+        except Exception:
+            detail = None
+        detail = " ".join(str(detail or "").split())[:400]
+        message = f"Gemini Vision OCR returned HTTP {exc.code}"
+        if detail:
+            message += f": {detail}"
+        raise RuntimeError(message) from None
     candidates = result.get("candidates") or []
     parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
     text = "\n".join(str(part.get("text", "")) for part in parts if part.get("text"))
@@ -201,7 +216,7 @@ def _ocr_image(image: object) -> str:
             if _letter_count(text) >= settings.pdf_text_min_chars:
                 return text
         except Exception as exc:
-            logger.warning("Tesseract OCR failed; trying Gemini Vision", extra={"error": str(exc)})
+            logger.warning("Tesseract OCR failed; trying Gemini Vision: %s", exc)
     if _gemini_available():
         return _gemini_ocr_image(image)
     raise RuntimeError("لا يوجد محرّك OCR متاح على الخادم")
@@ -361,7 +376,7 @@ def _ocr_pdf_page(page: object, pymupdf_module: object) -> str:
         image = _pixmap_to_image(pixmap)
         return _clean_page_text(_ocr_image(image))
     except Exception as exc:
-        logger.warning("pdf page OCR failed", extra={"error": str(exc)})
+        logger.warning("pdf page OCR failed: %s", exc)
         return ""
 
 
