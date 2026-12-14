@@ -82,6 +82,8 @@ The feature branch now contains a bounded executable runtime and owner-only cont
 - `POST /api/v1/admin/agent/execute` supports read-only diagnostics, Yemeni-law retrieval, preliminary case classification, non-persistent document extraction, and public GitHub repository metadata inventory.
 - The owner console in `/ui/admin.html` exposes these operations.
 - PDF OCR now preserves provider errors (including HTTP 429) in extraction warnings instead of silently returning an unexplained blank page.
+- Untrusted document processing is bounded: DOCX XML is limited to 256 parts, 20 MiB per XML part and 50 MiB total expanded XML; images and rendered PDF pages are limited to 40 million pixels; PDFs are limited to 300 pages before page iteration.
+- The owner console renders agent output with `textContent`; capability labels/modes inserted as HTML are escaped.
 - Tests cover the runtime allowlist, metadata-only GitHub inventory, Arabic filenames, and OCR provider error preservation.
 
 The following are still not implemented and must not be represented as active:
