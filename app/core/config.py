@@ -122,7 +122,6 @@ class Settings(BaseSettings):
 
     # --- read-only GitHub repository inventory ---
     github_owner: str = "safwt771754091s-crypto"
-    github_api_token: str | None = None
 
     # --- uploads ---
     max_upload_mb: int = 25
@@ -244,7 +243,6 @@ class Settings(BaseSettings):
         "llm_api_key",
         "gemini_api_key",
         "n8n_hmac_secret",
-        "github_api_token",
         "owner_email",
         "app_base_url",
         "canonical_host",
