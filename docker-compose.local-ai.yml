@@ -1,0 +1,54 @@
+# Local inference overlay. Combine with docker-compose.yml:
+# docker compose -f docker-compose.yml -f docker-compose.local-ai.yml up -d --build
+services:
+  api:
+    environment:
+      OCR_SERVICE_URL: http://nuqta-ocr:8080
+      OCR_SERVICE_TOKEN: ${OCR_SERVICE_TOKEN:?Set OCR_SERVICE_TOKEN in .env}
+      LLM_PROVIDER: openai_compatible
+      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_API_KEY: local-ollama
+      LLM_MODEL: ${LOCAL_LLM_MODEL:-qwen3:4b}
+      LLM_OFFLINE_FALLBACK: "false"
+      EMBEDDING_PROVIDER: hash
+    depends_on:
+      nuqta-ocr:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+
+  nuqta-ocr:
+    build:
+      context: .
+      dockerfile: services/local-ai/Dockerfile
+    environment:
+      OCR_SERVICE_TOKEN: ${OCR_SERVICE_TOKEN:?Set OCR_SERVICE_TOKEN in .env}
+      NUQTA_ENABLED: ${NUQTA_ENABLED:-true}
+      NUQTA_MODEL: ${NUQTA_MODEL:-nuqta-0.8b}
+      HF_HOME: /models/huggingface
+    volumes:
+      - local_ai_huggingface:/models/huggingface
+    expose:
+      - "8080"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_KEEP_ALIVE: 24h
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - local_ai_ollama:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    restart: unless-stopped
+
+volumes:
+  local_ai_huggingface:
+  local_ai_ollama:
