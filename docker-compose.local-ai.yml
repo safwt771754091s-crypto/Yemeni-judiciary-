@@ -3,7 +3,8 @@
 services:
   api:
     environment:
-      NEON_DATABASE_URL: postgresql://legal:legal@postgres:5432/legal_ai
+      NEON_DATABASE_URL: postgresql://${POSTGRES_USER:-legal}:${POSTGRES_PASSWORD:-local-dev-only-change-me}@postgres:5432/${POSTGRES_DB:-legal_ai}
+      CANONICAL_HOST: ""
       OCR_SERVICE_URL: http://nuqta-ocr:8080
       OCR_REMOTE_PRIMARY: "true"
       OCR_SERVICE_TIMEOUT_SECONDS: "300"
