@@ -145,8 +145,8 @@ class Settings(BaseSettings):
     # Private stateless Docker OCR worker (used on serverless hosts without Tesseract).
     ocr_service_url: str | None = None
     ocr_service_token: str | None = None
-    # Bound remote OCR waits so a sleeping free worker cannot stall every PDF page.
-    ocr_service_timeout_seconds: float = 25.0
+    # Allow a sleeping free Docker worker to cold-start before the request is abandoned.
+    ocr_service_timeout_seconds: float = 90.0
     # A PDF page whose embedded text layer yields fewer characters than this is
     # re-read with OCR (typical of scanned filings).
     pdf_text_min_chars: int = 80
