@@ -6,7 +6,7 @@ separate, explicitly approved workflow.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from app.core.config import settings
@@ -100,7 +100,7 @@ async def run_diagnostics() -> dict[str, Any]:
         "agent": "judiciary-operations",
         "mode": "read_only",
         "status": status,
-        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "checked_at": datetime.now(UTC).isoformat(),
         "checks": checks,
         "findings": findings,
         "summary": {
