@@ -10,14 +10,13 @@ import base64
 import binascii
 import re
 from pathlib import Path
-
-import httpx
 from typing import Any
 
+import httpx
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
-from starlette.concurrency import run_in_threadpool
 from app.schemas.legal import RetrievalQuery
 from app.services.agent_ops import run_diagnostics
 from app.services.document_extraction import (
