@@ -169,6 +169,7 @@ class TestGeminiVisionFallback:
         from app.services import document_extraction as extraction
 
         monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+        monkeypatch.setattr(settings, "ocr_cloud_fallback_enabled", True)
         monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
         monkeypatch.setattr(
             extraction,
@@ -181,6 +182,25 @@ class TestGeminiVisionFallback:
         status = extraction.ocr_status()
         assert status["available"] is True
         assert "gemini-vision" in status["engines"]
+
+    def test_cloud_fallback_stays_disabled_even_when_a_key_exists(self, monkeypatch):
+        from app.core.config import settings
+        from app.services import document_extraction as extraction
+
+        monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+        monkeypatch.setattr(settings, "ocr_cloud_fallback_enabled", False)
+        monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
+        monkeypatch.setattr(extraction, "_remote_ocr_available", lambda: False)
+        monkeypatch.setattr(
+            extraction,
+            "_gemini_ocr_image",
+            lambda image: pytest.fail("cloud OCR must not run when disabled"),
+        )
+
+        assert extraction._ocr_available() is False
+        with pytest.raises(RuntimeError, match="محرّك OCR محلي"):
+            extraction._ocr_image(object())
+        assert "gemini-vision" not in extraction.ocr_status()["engines"]
 
     def test_gemini_is_not_claimed_without_a_key(self, monkeypatch):
         from app.core.config import settings
@@ -197,6 +217,7 @@ class TestGeminiVisionFallback:
         from app.services import document_extraction as extraction
 
         monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+        monkeypatch.setattr(settings, "ocr_cloud_fallback_enabled", True)
         monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
         monkeypatch.setattr(
             extraction, "_gemini_ocr_image", lambda image: ARABIC_FILING
