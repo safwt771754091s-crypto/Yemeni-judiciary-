@@ -246,11 +246,12 @@ def _remote_ocr_image(image: object) -> str:
     import urllib.error
     import urllib.request
 
-    from PIL import Image
-
     buffer = io.BytesIO()
     prepared = image.convert("RGB") if getattr(image, "mode", "RGB") != "RGB" else image.copy()
-    prepared.save(buffer, format="PNG", optimize=True)
+    try:
+        prepared.save(buffer, format="PNG", optimize=True)
+    finally:
+        prepared.close()
     boundary = "ocr-" + uuid.uuid4().hex
     body = (
         f"--{boundary}\r\n"
