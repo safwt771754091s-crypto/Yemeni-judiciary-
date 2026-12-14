@@ -7,7 +7,13 @@ from app.services import document_extraction
 
 
 def test_pdf_page_ocr_preserves_provider_429(monkeypatch):
+    class FakeRect:
+        width = 612
+        height = 792
+
     class FakePage:
+        rect = FakeRect()
+
         def get_pixmap(self, **kwargs):
             return object()
 
