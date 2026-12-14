@@ -73,6 +73,55 @@ def capability_status() -> dict[str, Any]:
     }
 
 
+async def run_intake_agent(
+    files: list[tuple[str, bytes, str | None]],
+    extra_text: str | None,
+    declared_case_type: str | None = None,
+) -> dict[str, Any]:
+    """Coordinate OCR, case structuring, classification, and review for every upload.
+
+    This is the automatic intake entry point used by the case-upload route. It
+    reuses the platform's vetted extractors and providers; it does not execute
+    repository code, persist raw documents, or make judicial decisions.
+    """
+    documents, warnings = await run_in_threadpool(intake_service.read_documents, files)
+    combined_text = await run_in_threadpool(
+        intake_service.combine_text, documents, extra_text
+    )
+    if not combined_text.strip():
+        return {
+            "documents": documents,
+            "combined_text": combined_text,
+            "details": None,
+            "classification": None,
+            "warnings": warnings,
+            "review_gaps": [],
+            "agent": "unified-judiciary-agent/intake",
+        }
+
+    details = await run_in_threadpool(case_details_extractor.extract, combined_text)
+    classification = await run_in_threadpool(
+        intake_service.classify,
+        combined_text,
+        declared_case_type=declared_case_type,
+        details=details,
+    )
+    review_gaps = await run_in_threadpool(
+        intake_service.assess_gaps, details, classification
+    )
+    warnings.extend(details.notes)
+    warnings.extend(review_gaps)
+    return {
+        "documents": documents,
+        "combined_text": combined_text,
+        "details": details,
+        "classification": classification,
+        "warnings": warnings,
+        "review_gaps": review_gaps,
+        "agent": "unified-judiciary-agent/intake",
+    }
+
+
 async def execute_task(task: AgentTask) -> dict[str, Any]:
     """Run one allowlisted, bounded operation and return its evidence."""
     if task.operation == "diagnostics":
