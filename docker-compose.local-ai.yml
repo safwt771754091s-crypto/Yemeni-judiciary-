@@ -6,6 +6,7 @@ services:
       NEON_DATABASE_URL: postgresql://legal:legal@postgres:5432/legal_ai
       OCR_SERVICE_URL: http://nuqta-ocr:8080
       OCR_REMOTE_PRIMARY: "true"
+      OCR_SERVICE_TIMEOUT_SECONDS: "300"
       GEMINI_API_KEY: ""
       GOOGLE_API_KEY: ""
       OCR_SERVICE_TOKEN: ${OCR_SERVICE_TOKEN:?Set OCR_SERVICE_TOKEN in .env}
