@@ -7,7 +7,6 @@ import pytest
 
 from app.services import agent_runtime
 
-
 def test_capability_status_does_not_claim_unconfigured_integrations(monkeypatch):
     monkeypatch.setattr(
         agent_runtime,
@@ -23,7 +22,6 @@ def test_capability_status_does_not_claim_unconfigured_integrations(monkeypatch)
     assert result["constraints"]["final_judgment_authority"] is False
     assert result["constraints"]["case_record_mutations"] is False
 
-
 @pytest.mark.asyncio
 async def test_legal_search_returns_retrieved_articles_without_writing(monkeypatch):
     async def retrieve(payload):
@@ -38,7 +36,6 @@ async def test_legal_search_returns_retrieved_articles_without_writing(monkeypat
     assert result["results"][0]["article_label"] == "المادة 26"
     assert "التحقق" in result["notice"]
 
-
 @pytest.mark.asyncio
 async def test_unknown_operation_is_rejected():
     with pytest.raises(ValueError, match="غير مسموح"):
@@ -46,15 +43,12 @@ async def test_unknown_operation_is_rejected():
             agent_runtime.AgentTask(operation="production_deploy")
         )
 
-
 @pytest.mark.asyncio
 async def test_classification_requires_substantive_text():
     with pytest.raises(ValueError, match="20 حرفاً"):
         await agent_runtime.execute_task(
             agent_runtime.AgentTask(operation="case_classification", case_text="دعوى")
         )
-
-
 
 @pytest.mark.asyncio
 async def test_public_github_inventory_returns_metadata_only(monkeypatch):
@@ -99,7 +93,6 @@ async def test_public_github_inventory_returns_metadata_only(monkeypatch):
     assert result["repositories"][0]["license"] == "MIT"
     assert result["scope"] == "metadata_only_no_source_download_no_code_execution"
 
-
 @pytest.mark.asyncio
 async def test_document_extraction_accepts_arabic_filename(monkeypatch):
     import base64
@@ -126,8 +119,6 @@ async def test_document_extraction_accepts_arabic_filename(monkeypatch):
     )
     assert result["ok"] is True
     assert result["persisted"] is False
-
-
 
 @pytest.mark.asyncio
 async def test_case_classification_serializes_existing_result_contract(monkeypatch):
