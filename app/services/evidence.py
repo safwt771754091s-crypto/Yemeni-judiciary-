@@ -129,7 +129,7 @@ class EvidenceService:
             model = result.model
             llm_items = self._as_list((result.data or {}).get("assessments"))
         except Exception as exc:
-            logger.warning("evidence LLM analysis failed", extra={"error": str(exc)})
+            logger.warning("evidence LLM analysis failed: %s", exc)
             warnings.append(f"تعذّر التقييم الآلي للأدلة؛ تم الاعتماد على القواعد الحاكمة. ({exc})")
             llm_items = []
 
