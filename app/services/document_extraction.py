@@ -219,7 +219,24 @@ def _gemini_ocr_image(image: object) -> str:
 
 
 def _ocr_image(image: object) -> str:
-    """Prefer local Tesseract, then remote OCR, and fall back to Gemini on failure."""
+    """Run the configured primary OCR engine, then local fallbacks."""
+    remote_error: Exception | None = None
+    remote_attempted = False
+
+    # A dedicated local vision model (Nuqta) can be selected as primary.
+    # This is important on the self-hosted stack, whose API container also has
+    # Tesseract installed for compatibility and emergency fallback.
+    if settings.ocr_remote_primary and _remote_ocr_available():
+        remote_attempted = True
+        try:
+            text = _remote_ocr_image(image)
+            if text.strip():
+                return text
+            remote_error = RuntimeError("خدمة OCR الأساسية أعادت نصاً فارغاً")
+        except Exception as exc:
+            remote_error = exc
+            logger.warning("Primary private OCR failed; trying local fallback: %s", exc)
+
     if _tesseract_available():
         try:
             import pytesseract
@@ -231,10 +248,9 @@ def _ocr_image(image: object) -> str:
             if _letter_count(text) >= settings.pdf_text_min_chars:
                 return text
         except Exception as exc:
-            logger.warning("Tesseract OCR failed; trying remote/Gemini OCR: %s", exc)
+            logger.warning("Tesseract OCR failed; trying secondary OCR: %s", exc)
 
-    remote_error: Exception | None = None
-    if _remote_ocr_available():
+    if _remote_ocr_available() and not remote_attempted:
         try:
             text = _remote_ocr_image(image)
             if text.strip():
