@@ -33,11 +33,11 @@ services:
       dockerfile: services/local-ai/Dockerfile
     environment:
       OCR_SERVICE_TOKEN: ${OCR_SERVICE_TOKEN:?Set OCR_SERVICE_TOKEN in .env}
-      NUQTA_ENABLED: ${NUQTA_ENABLED:-true}
-      NUQTA_MODEL: ${NUQTA_MODEL:-nuqta-0.8b}
-      HF_HOME: /models/huggingface
-    volumes:
-      - local_ai_huggingface:/models/huggingface
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_TIMEOUT_SECONDS: "300"
+      NUQTA_MODEL: ${NUQTA_MODEL:-hf.co/SalahALHaismawi/Nuqta-Arabic-OCR-0.8B-GGUF:Q4_K_M}
+    depends_on:
+      - ollama
     expose:
       - "8080"
     restart: unless-stopped
@@ -68,5 +68,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  local_ai_huggingface:
   local_ai_ollama:
