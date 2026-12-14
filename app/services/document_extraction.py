@@ -246,9 +246,12 @@ def _remote_ocr_image(image: object) -> str:
     import urllib.error
     import urllib.request
 
+    from PIL import Image
+
     buffer = io.BytesIO()
     prepared = image.convert("RGB") if getattr(image, "mode", "RGB") != "RGB" else image.copy()
     try:
+        prepared.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
         prepared.save(buffer, format="PNG", optimize=True)
     finally:
         prepared.close()
