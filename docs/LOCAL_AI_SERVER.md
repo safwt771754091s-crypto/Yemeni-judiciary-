@@ -5,7 +5,7 @@
 ## المكونات
 
 - PDF الرقمي: تستخرج المنصة طبقة النص عبر PyMuPDF.
-- PDF المصوّر والصور: تُرسل صورة الصفحة إلى خدمة Nuqta OCR الخاصة داخل شبكة Docker. Nuqta-Arabic-OCR 0.8B هو المحرك الأساسي، وTesseract العربي/الإنجليزي احتياطي عند تعذر تحميل Nuqta أو فشله.
+- PDF المصوّر والصور: تُرسل صورة الصفحة إلى خدمة Nuqta OCR الخاصة داخل شبكة Docker. Nuqta-Arabic-OCR 0.8B بصيغة GGUF الكمية Q4_K_M هو المحرك الأساسي عبر Ollama المحلي، وTesseract العربي/الإنجليزي احتياطي عند تعذر النموذج أو فشله.
 - التحليل وصياغة المسودة: يتصل مزوّد OpenAI-compatible بخادم Ollama المحلي، مع Qwen3 4B افتراضياً.
 - القوانين والبيانات: يستخدم وضع الاستضافة الذاتية خدمة PostgreSQL/pgvector الموجودة في docker-compose.yml، ويخزن البيانات محلياً في volume دائم.
 - النطق: Piper TTS مشروع مستقل؛ لا يدخل في مسار استخراج النص أو صياغة الحكم حتى يتم التحقق من ترخيص الصوت العربي المختار وجودته.
@@ -23,13 +23,17 @@
 
    docker compose -f docker-compose.yml -f docker-compose.local-ai.yml exec ollama ollama pull qwen3:4b
 
-4. أدخل المدونة القانونية اليمنية المرفقة إلى قاعدة البيانات المحلية بعد جاهزية API:
+4. نزّل نموذج Nuqta العربي المحلي مرة واحدة إلى مخزن Ollama الدائم:
+
+   docker compose -f docker-compose.yml -f docker-compose.local-ai.yml exec ollama ollama pull hf.co/SalahALHaismawi/Nuqta-Arabic-OCR-0.8B-GGUF:Q4_K_M
+
+5. أدخل المدونة القانونية اليمنية المرفقة إلى قاعدة البيانات المحلية بعد جاهزية API:
 
    docker compose -f docker-compose.yml -f docker-compose.local-ai.yml exec api python scripts/seed_corpus.py --file app/data/corpus/yemeni_laws.json
 
    المدونة المرفقة تضم 8 قوانين ونحو 4300 مادة وفق README الحالي؛ يجب مراجعة تاريخ كل تشريع وتعديلاته ومصدره قبل الاعتماد القضائي.
 
-5. تُحمّل أوزان Nuqta عند أول طلب OCR وتُحفظ في volume منفصل. يحتاج التشغيل الأول إلى الإنترنت لتنزيل الحزم والأوزان؛ بعد اكتمال التنزيل والتأكد من نجاح المعالجة يمكن فصل الإنترنت.
+6. يحتاج التشغيل الأول إلى الإنترنت لتنزيل صور الحاويات ونموذجي Qwen3 وNuqta. تُحفظ الأوزان في volume Ollama الدائم؛ بعد اكتمال التنزيل والتأكد من نجاح المعالجة يمكن فصل الإنترنت.
 6. للوصول من خارج شبكة الخادم عبر HTTPS دون فتح منفذ API للعامة: أنشئ Cloudflare Tunnel في حسابك، واضبط Public Hostname ليحوّل إلى http://api:8000، وضع رمز النفق في CLOUDFLARE_TUNNEL_TOKEN داخل .env، ثم شغّل مع --profile public-access:
 
    docker compose -f docker-compose.yml -f docker-compose.local-ai.yml --profile public-access up -d
