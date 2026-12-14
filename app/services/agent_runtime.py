@@ -149,7 +149,7 @@ async def execute_task(task: AgentTask) -> dict[str, Any]:
         result = await run_in_threadpool(intake_service.classify, text)
         return {
             "operation": task.operation,
-            "classification": result.model_dump(mode="json"),
+            "classification": result.model_dump(),
             "notice": "تصنيف آلي أولي يحتاج مراجعة المختص، ولا يحدد الاختصاص القضائي نهائياً.",
         }
 
