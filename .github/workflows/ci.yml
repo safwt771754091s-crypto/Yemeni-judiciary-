@@ -65,3 +65,6 @@ jobs:
 
       - name: Build image
         run: docker build -t legal-ai-platform:ci .
+
+      - name: Build local Arabic OCR worker image
+        run: docker build -f services/local-ai/Dockerfile -t local-arabic-ocr:ci .
