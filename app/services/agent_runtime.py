@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import settings
 from app.schemas.legal import RetrievalQuery
 from app.services.agent_ops import run_diagnostics
+from app.services.case_details import case_details_extractor
 from app.services.document_extraction import (
     SUPPORTED_SUFFIXES,
     extract_from_bytes,
@@ -146,11 +147,17 @@ async def execute_task(task: AgentTask) -> dict[str, Any]:
         text = (task.case_text or "").strip()
         if len(text) < 20:
             raise ValueError("أدخل نصاً كافياً لتصنيف الدعوى (20 حرفاً على الأقل).")
-        result = await run_in_threadpool(intake_service.classify, text)
+        details = await run_in_threadpool(case_details_extractor.extract, text)
+        result = await run_in_threadpool(
+            intake_service.classify, text, details=details
+        )
+        gaps = intake_service.assess_gaps(details, result)
         return {
             "operation": task.operation,
+            "extracted_case_details": details.model_dump(),
             "classification": result.model_dump(),
-            "notice": "تصنيف آلي أولي يحتاج مراجعة المختص، ولا يحدد الاختصاص القضائي نهائياً.",
+            "required_human_review": gaps,
+            "notice": "استخراج وتصنيف أولي قائم على النص؛ يجب مراجعة الأسماء والوقائع والطلبات والاختصاص يدوياً، ولا يصدر حكماً.",
         }
 
     if task.operation == "document_extraction":
