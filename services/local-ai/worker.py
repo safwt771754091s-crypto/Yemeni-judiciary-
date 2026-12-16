@@ -54,15 +54,32 @@ def _ollama_ready() -> bool:
         return False
 
 
+def _ollama_model_ready() -> bool:
+    try:
+        request = urllib.request.Request(f"{OLLAMA_URL}/api/tags", method="GET")
+        with urllib.request.urlopen(request, timeout=3) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        models = payload.get("models", []) if isinstance(payload, dict) else []
+        return any(
+            isinstance(item, dict) and item.get("name") == NUQTA_MODEL
+            for item in models
+        )
+    except Exception:
+        return False
+
+
 @app.get("/health")
 def health() -> dict[str, object]:
+    model_ready = _ollama_model_ready()
+    tesseract_ready = _tesseract_ready()
     return {
-        "ok": bool(TOKEN and (_tesseract_ready() or _ollama_ready())),
+        "ok": bool(TOKEN and (tesseract_ready or model_ready)),
         "service": "local-arabic-ocr",
         "engine": "nuqta-ollama",
         "model": NUQTA_MODEL,
+        "model_available": model_ready,
         "ollama_available": _ollama_ready(),
-        "tesseract_fallback_available": _tesseract_ready(),
+        "tesseract_fallback_available": tesseract_ready,
         "authentication_configured": bool(TOKEN),
     }
 
@@ -152,3 +169,5 @@ async def recognize(
     if not raw or len(raw) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="Image is empty or exceeds 15 MiB")
     return await run_in_threadpool(_recognize, raw)
+
+[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
