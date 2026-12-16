@@ -141,5 +141,3 @@ def analyze_intake_preview(
         "persisted": False,
         "notice": "اكتمل استخراج النص والتحليل والتصنيف الأولي فقط. لم تُحفظ القضية ولم يُجرَ بحث قانوني أو إصدار مسودة حكم.",
     }
-
-[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
