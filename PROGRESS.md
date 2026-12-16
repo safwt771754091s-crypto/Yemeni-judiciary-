@@ -65,5 +65,3 @@
 - حسّنت إيقاف المحاكاة: إذا أوقف المستخدم خطوة جارية تظهر الآن كـ«أوقفت قبل الاكتمال» بدل تركها معلّقة بحالة «جارٍ».
 - التحقق في هذه الجولة: `py_compile` نجح؛ `node --check` نجح لكتلة JavaScript المضمّنة؛ `ruff check` نجح؛ `git diff --check` نجح؛ واختبارات `tests/test_judicial_office.py` و`tests/test_table_ocr.py` أعادت 8 passed.
 - ما زال endpoint غير مختبر عبر خادم FastAPI، ولم يُجر اختبار متصفح أو رفع ملف قضائي حقيقي. لا يوجد commit أو push أو deploy أو تعديل قاعدة بيانات.
-
-[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
