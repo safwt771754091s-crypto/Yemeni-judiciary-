@@ -100,5 +100,3 @@ def remove_table_rules(
         "vertical_rules": len(vertical),
         "removed_pixels": int(rule_mask.sum()),
     }
-
-[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
