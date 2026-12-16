@@ -108,6 +108,43 @@ def _remote_ocr_available() -> bool:
     return bool(settings.ocr_service_url and settings.ocr_service_token)
 
 
+def _remote_ocr_health() -> dict[str, object]:
+    """Probe the configured private OCR worker instead of trusting its URL alone."""
+    import json
+    import urllib.request
+
+    if not _remote_ocr_available():
+        return {"configured": False, "available": False}
+
+    base = str(settings.ocr_service_url).rstrip("/")
+    request = urllib.request.Request(base + "/health", method="GET")
+    try:
+        timeout = min(max(float(settings.ocr_service_timeout_seconds), 1.0), 3.0)
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        if not isinstance(payload, dict) or payload.get("ok") is not True:
+            return {
+                "configured": True,
+                "available": False,
+                "error": "worker_not_ready",
+            }
+        return {
+            "configured": True,
+            "available": True,
+            "service": payload.get("service", "private-ocr"),
+            "engine": payload.get("engine"),
+            "model": payload.get("model"),
+            "model_available": payload.get("model_available"),
+            "tesseract_fallback_available": payload.get("tesseract_fallback_available"),
+        }
+    except Exception as exc:
+        return {
+            "configured": True,
+            "available": False,
+            "error": type(exc).__name__,
+        }
+
+
 def _ocr_available() -> bool:
     return settings.ocr_enabled and (
         _tesseract_available() or _remote_ocr_available() or _gemini_available()
@@ -130,18 +167,31 @@ def ocr_status() -> dict[str, object]:
             engines.append("tesseract")
         except Exception:
             pass
-    if _remote_ocr_available():
-        engines.append("remote-tesseract")
+    remote_health = _remote_ocr_health() if _remote_ocr_available() else {
+        "configured": False,
+        "available": False,
+    }
+    if remote_health.get("available"):
+        engines.append("private-ocr")
     if _gemini_available():
         engines.append("gemini-vision")
+    configured_engines = list(engines)
+    if remote_health.get("configured") and not remote_health.get("available"):
+        configured_engines.append("private-ocr (غير مستجيب)")
     return {
         "enabled": True,
         "available": bool(engines),
         "engines": engines,
+        "configured_engines": configured_engines,
+        "remote_service": remote_health,
         "version": version,
         "languages": languages,
         "provider": engines[0] if engines else None,
-        "error": None if engines else "لا يوجد محرّك OCR جاهز: ثبّت Tesseract مع ara أو اضبط GEMINI_API_KEY.",
+        "error": (
+            None
+            if engines
+            else "لا يوجد محرّك OCR متحقق من جاهزيته: افحص خدمة OCR الخاصة أو إعداد Gemini أو Tesseract العربي."
+        ),
     }
 
 
@@ -651,3 +701,5 @@ def quality_of(text: str, *, used_ocr: bool) -> str:
     if used_ocr:
         return "medium" if len(normalized) > 200 else "low"
     return "high" if len(normalized) > 80 else "low"
+
+[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
