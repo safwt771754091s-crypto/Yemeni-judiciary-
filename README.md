@@ -826,24 +826,13 @@ http://localhost:8000/ui/intake.html
 
 ---
 
-## 7. تكامل n8n
+## 7. تكامل n8n ذاتي الاستضافة
 
-- **صادر:** بعد توليد المسودة يُرسل النظام حدث `judgment.created` إلى webhook في n8n
-  موقَّعاً بـ HMAC-SHA256 في الترويسة `X-Legal-Signature`.
-  فعّله بـ `N8N_ENABLED=true` و `N8N_WEBHOOK_URL=...` و `N8N_HMAC_SECRET=...`.
-- **وارد:** n8n يستدعي `/api/v1/cases/submit` مباشرة؛ عند ضبط `N8N_HMAC_SECRET`
-  يُتحقق من الترويسة `X-N8N-Secret`.
-
-سير عمل جاهز للاستيراد: `n8n/legal_case_workflow.json`
-(Webhook → تطبيع البيانات → استدعاء المحرك → تفريع حسب `grounding_score` → طابور
-مراجعة القاضي أو تعليم نقص المدونة).
-
-متغيّرات بيئة n8n المطلوبة:
-
-```dotenv
-LEGAL_AI_BASE_URL=http://legal-ai:8000
-LEGAL_AI_N8N_SECRET=<نفس N8N_HMAC_SECRET>
-```
+إعداد Docker وتشغيل n8n وحماية بياناته موثّق في `docs/operations/n8n-self-hosting.md`.
+تستقبل الخدمة أحداث `judgment.created` الصادرة من المنصة بتوقيع HMAC-SHA256.
+سير العمل `n8n/legal_case_workflow.json` غير نشط افتراضياً، ولا يعتمد المسودات؛ بل يجهز إحالة للمراجعة البشرية فقط.
+يجب التحقق من `X-Legal-Signature` على جسم الطلب الخام عبر بوابة موثوقة قبل تفعيل webhook.
+لا يمكن لخدمة n8n الداخلية في Docker أن تتصل تلقائياً بتطبيق Vercel؛ يلزم اتصال خاص آمن أو استضافة التطبيق وn8n ضمن شبكة مشتركة.
 
 ---
 
