@@ -35,5 +35,3 @@ api_router.include_router(ingestion.router)
 api_router.include_router(retrieval.router)
 api_router.include_router(intake.router)
 api_router.include_router(cases.router)
-
-[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
