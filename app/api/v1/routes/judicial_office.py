@@ -79,5 +79,3 @@ async def analyze_preview(
     return await run_in_threadpool(
         analyze_intake_preview, uploads, text, declared_case_type
     )
-
-[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
