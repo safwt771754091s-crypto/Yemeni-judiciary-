@@ -55,5 +55,3 @@ def test_small_images_are_not_processed():
     assert metadata["applied"] is False
     assert metadata["reason"] == "image_too_small"
     assert cleaned.size == image.size
-
-[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
