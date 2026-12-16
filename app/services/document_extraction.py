@@ -701,5 +701,3 @@ def quality_of(text: str, *, used_ocr: bool) -> str:
     if used_ocr:
         return "medium" if len(normalized) > 200 else "low"
     return "high" if len(normalized) > 80 else "low"
-
-[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
