@@ -128,5 +128,3 @@ def test_intake_preview_text_only_does_not_claim_document_ocr(monkeypatch):
     assert result["tasks"][1]["status"] == "skipped"
     assert result["tasks"][2]["status"] == "completed"
     assert result["persisted"] is False
-
-[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
