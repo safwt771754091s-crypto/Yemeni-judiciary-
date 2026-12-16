@@ -61,6 +61,20 @@
   .link{color:var(--gold2);text-decoration:none;font-size:13px}
   .link:hover{text-decoration:underline}
   .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;direction:ltr;text-align:left}
+  .office-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px}
+  .office-scene-wrap{overflow:hidden;border:1px solid var(--line);border-radius:12px;background:radial-gradient(ellipse at 50% 0%,#263b4b,#111a24 72%);padding:18px;margin-top:14px}
+  .office-scene{display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:14px;max-width:900px;margin:20px auto;padding:22px;perspective:900px;transform-style:preserve-3d;background:linear-gradient(145deg,#263c4a,#172633);border:1px solid #456071;border-radius:14px;box-shadow:0 18px 35px #0008;transform:rotateX(7deg)}
+  .office-station{min-height:112px;border:1px solid #536c7d;border-radius:9px;background:linear-gradient(150deg,#334d5d,#1d303d);color:var(--ink);padding:10px 7px;text-align:center;box-shadow:0 8px 0 #0c1720,0 12px 15px #0006;transform:translateZ(12px);cursor:pointer}
+  .office-station:hover,.office-station:focus{outline:2px solid var(--gold);transform:translateY(-4px) translateZ(18px)}
+  .office-avatar{display:block;font-size:25px;line-height:1.3}.office-station b{display:block;font-size:12px}.office-station small{display:block;color:#b5c5d1;font-size:10px;margin-top:3px}
+  .office-scene-note{color:var(--muted);font-size:12px;text-align:center}
+  @media(max-width:620px){.office-scene{grid-template-columns:repeat(2,minmax(105px,1fr));gap:9px;padding:12px}.office-station{min-height:100px}}
+  .office-task{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:11px;min-height:108px}
+  .office-task[data-state="running"]{border-color:var(--gold)}
+  .office-task[data-state="done"]{border-color:#2f6b47}
+  .office-task small{display:block;color:var(--muted);margin-top:5px}
+  .office-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+  .office-log{max-height:220px;overflow:auto;background:#101923;border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap;font-size:12px}
 </style>
 </head>
 <body>
@@ -225,6 +239,38 @@
         <h2>الوكيل الموحد — مركز التنفيذ</h2>
         <p class="muted">عمليات قراءة وتحليل آمنة. لا تُعدّل سجلات القضايا أو قاعدة البيانات ولا تصدر أحكاماً نهائية.</p>
         <div id="agentCapabilities" class="muted">جارٍ تحميل القدرات…</div>
+        <div id="judicialOfficeRoster" style="margin-top:14px"></div>
+        <div id="judicialOfficePlan" style="margin-top:10px"></div>
+        <div class="office-scene-wrap">
+          <h3 style="margin:0;text-align:center">المكتب الافتراضي — توزيع فريق العمل</h3>
+          <p class="office-scene-note">مشهد بصري بمنظور CSS ثلاثي الأبعاد؛ اختيار محطة يعرض اختصاصها فقط، ولا يعني أن الوكيل يعمل فعليًا.</p>
+          <div id="officeScene" class="office-scene">
+            <button class="office-station" data-agent="judicial_assistant"><span class="office-avatar">👨🏻‍💼</span><b>المساعد القضائي</b><small>تنسيق العمليات</small></button>
+            <button class="office-station" data-agent="document_examiner"><span class="office-avatar">📁</span><b>فاحص المستندات</b><small>فحص الوثائق</small></button>
+            <button class="office-station" data-agent="arabic_ocr"><span class="office-avatar">🔎</span><b>خبير OCR العربي</b><small>استخراج النص</small></button>
+            <button class="office-station" data-agent="case_analyst"><span class="office-avatar">⚖️</span><b>محلل الدعوى</b><small>الوقائع والطلبات</small></button>
+            <button class="office-station" data-agent="classification_specialist"><span class="office-avatar">🗂️</span><b>مصنف القضايا</b><small>التصنيف الأولي</small></button>
+            <button class="office-station" data-agent="procedure_reviewer"><span class="office-avatar">📋</span><b>مراجع الإجراءات</b><small>التسلسل الإجرائي</small></button>
+            <button class="office-station" data-agent="legal_researcher"><span class="office-avatar">📚</span><b>الباحث القانوني</b><small>التشريعات اليمنية</small></button>
+            <button class="office-station" data-agent="draft_reviewer"><span class="office-avatar">🧾</span><b>مراجع المسودة</b><small>اتساق المخرجات</small></button>
+          </div>
+          <div id="officeSceneDetail" class="office-scene-note" aria-live="polite">اختر محطة لعرض دورها. جميع المحطات تمثيلية في هذه المرحلة.</div>
+        </div>
+        <div class="card" style="margin-top:14px;background:var(--panel2)">
+          <h3 style="margin:0">لوحة مهام الوكلاء</h3>
+          <p class="muted">محاكاة تجريبية محلية — ليست تنفيذًا فعليًا. لا تتصل بالخادم ولا تعالج ملفات القضايا.</p>
+          <div class="office-toolbar">
+            <button id="officeDemoStart">بدء المحاكاة</button>
+            <button id="officeDemoStop" class="ghost" disabled>إيقاف</button>
+            <label style="display:flex;align-items:center;gap:6px;margin:0"><input id="officeRecord" type="checkbox" style="width:auto"> تسجيل أحداث المحاكاة في الذاكرة</label>
+            <button id="officeCopyLog" class="ghost">نسخ السجل</button>
+            <button id="officeClearLog" class="ghost">مسح السجل</button>
+          </div>
+          <div id="officeDemoStatus" class="muted" aria-live="polite">المحاكاة متوقفة. لم يتم تنفيذ أي مهمة حقيقية.</div>
+          <div id="officeTaskBoard" class="office-grid"></div>
+          <h4 style="margin:14px 0 6px">سجل أحداث المحاكاة</h4>
+          <div id="officeEventLog" class="office-log" aria-live="polite">لا توجد أحداث مسجلة.</div>
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
           <button id="agentRefresh" class="ghost">تحديث القدرات والتشخيص</button>
           <button id="agentDiagnostics" class="ghost">تشغيل التشخيص</button>
@@ -246,6 +292,7 @@
           <label for="agentFile">استخراج نص وثيقة دون حفظها</label>
           <input id="agentFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.docx,.txt">
           <button id="agentExtract" style="margin-top:8px">استخراج النص</button>
+          <button id="judicialAnalyzePreview" class="ghost" style="margin:8px 0 0 8px">تشغيل التحليل المتكامل دون حفظ</button>
         </div>
         <div id="agentTaskResult" class="muted" style="margin-top:14px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
       </section>
@@ -315,10 +362,9 @@ function msg(text, kind='ok'){
   clearTimeout(m._t); m._t = setTimeout(() => { m.className = 'msg'; }, 5000);
 }
 async function api(path, opts={}){
-  const res = await fetch('/api/v1' + path, {
-    ...opts,
-    headers: {'Content-Type':'application/json', ...(TOKEN ? {Authorization:'Bearer ' + TOKEN} : {}), ...(opts.headers||{})}
-  });
+  const isFormData = typeof FormData !== 'undefined' && opts.body instanceof FormData;
+  const requestHeaders = {...(isFormData ? {} : {'Content-Type':'application/json'}), ...(TOKEN ? {Authorization:'Bearer ' + TOKEN} : {}), ...(opts.headers||{})};
+  const res = await fetch('/api/v1' + path, {...opts, headers: requestHeaders});
   let body = null;
   try { body = await res.json(); } catch(e){}
   if (!res.ok){
@@ -574,10 +620,114 @@ async function loadAgentConsole(){
     ).join('');
     $('#agentCapabilities').innerHTML = '<b>حالة التشغيل: ' + esc(data.runtime) +
       '</b><div style="margin-top:8px">' + rows + '</div>';
+    const office = await api('/admin/judicial-office');
+    const roster = (office.agents || []).map(agent =>
+      `<div style="padding:8px;border:1px solid var(--line);border-radius:8px;margin:6px 0">
+        <b>${esc(agent.name)}</b> — ${esc(agent.title)}
+        <div class="muted">${esc(agent.responsibility)} · صلاحية: ${esc(agent.authority)}</div>
+      </div>`
+    ).join('');
+    $('#judicialOfficeRoster').innerHTML = '<h3>فريق مكتب القاضي الذكي (' +
+      (office.agents || []).length + ')</h3>' + roster;
+    const plan = await api('/admin/judicial-office/workflows/document_intake');
+    $('#judicialOfficePlan').innerHTML = '<h3>مسار استلام القضية — خطة غير منفذة</h3>' +
+      (plan.tasks || []).map((task, index) =>
+        `<div class="muted" style="padding:5px 0">${index + 1}. ${esc(task.title)} — ${esc(task.status)}</div>`
+      ).join('') + `<div class="muted">${esc(plan.notice)}</div>`;
   } catch (e) {
     $('#agentCapabilities').textContent = 'تعذر تحميل القدرات: ' + e.message;
   }
 }
+// --- محاكاة مكتب القاضي: واجهة محلية فقط، بلا API أو تخزين دائم ---
+const officeDemoTasks = [
+  {id:'inspect',name:'فحص المستندات',agent:'فاحص المستندات',detail:'محاكاة التحقق من قائمة الملفات'},
+  {id:'extract',name:'استخراج النص وOCR',agent:'أخصائي OCR العربي',detail:'محاكاة نتيجة استخراج افتراضية'},
+  {id:'analyse',name:'تحليل عناصر الدعوى',agent:'محلل الدعوى',detail:'محاكاة تحديد الأطراف والطلبات'},
+  {id:'classify',name:'تصنيف الدعوى',agent:'مصنف القضايا',detail:'محاكاة اقتراح التصنيف'},
+  {id:'procedure',name:'مراجعة الإجراءات',agent:'مراجع الإجراءات',detail:'محاكاة قائمة تحقق إجرائية'},
+  {id:'legal',name:'البحث القانوني',agent:'الباحث القانوني',detail:'محاكاة إحالة للبحث دون استرجاع قوانين'},
+  {id:'review',name:'مراجعة الاتساق',agent:'مراجع المخرجات',detail:'محاكاة تقرير نواقص للمراجعة البشرية'}
+];
+let officeDemoIndex = 0;
+let officeDemoTimer = null;
+let officeDemoEvents = [];
+let officeDemoStates = {};
+function officeLog(message){
+  const line = '[' + new Date().toLocaleTimeString('ar') + '] ' + message;
+  if ($('#officeRecord').checked) officeDemoEvents.push(line);
+  $('#officeEventLog').textContent = officeDemoEvents.length ? officeDemoEvents.join('\n') : line;
+  $('#officeDemoStatus').textContent = message;
+  const completed = Object.values(officeDemoStates).filter(state => state === 'done').length;
+  $('#officeDemoStatus').textContent += ' (' + completed + '/' + officeDemoTasks.length + ' خطوات)';
+}
+function renderOfficeBoard(){
+  $('#officeTaskBoard').innerHTML = officeDemoTasks.map((task,i) => {
+    const state = officeDemoStates[task.id] || 'waiting';
+    const label = state === 'done' ? 'مكتملة بالمحاكاة' : state === 'running' ? 'جارٍ بالمحاكاة' : state === 'interrupted' ? 'أوقفت قبل الاكتمال' : 'بانتظار المحاكاة';
+    return '<div class="office-task" data-state="' + state + '"><b>' + (i+1) + '. ' +
+      esc(task.name) + '</b><small>' + esc(task.agent) + '</small><small>' +
+      esc(task.detail) + '</small><small>الحالة: ' + label + '</small></div>';
+  }).join('');
+}
+function stopOfficeDemo(message){
+  if (officeDemoTimer) clearTimeout(officeDemoTimer);
+  officeDemoTimer = null;
+  const activeTask = officeDemoTasks[officeDemoIndex];
+  if (activeTask && officeDemoStates[activeTask.id] === 'running') {
+    officeDemoStates[activeTask.id] = 'interrupted';
+    renderOfficeBoard();
+  }
+  $('#officeDemoStart').disabled = false;
+  $('#officeDemoStop').disabled = true;
+  if (message) officeLog(message);
+}
+function advanceOfficeDemo(){
+  if (officeDemoIndex >= officeDemoTasks.length){
+    stopOfficeDemo('اكتملت المحاكاة الافتراضية لجميع الخطوات. لا توجد نتائج فعلية.');
+    return;
+  }
+  const task = officeDemoTasks[officeDemoIndex];
+  officeDemoStates[task.id] = 'running';
+  renderOfficeBoard();
+  officeLog('بدأت محاكاة: ' + task.name + ' — ' + task.agent);
+  officeDemoTimer = setTimeout(() => {
+    officeDemoStates[task.id] = 'done';
+    officeDemoIndex += 1;
+    renderOfficeBoard();
+    officeLog('انتهت محاكاة: ' + task.name + ' (لا OCR ولا بحث قانوني فعلي)');
+    if (officeDemoIndex >= officeDemoTasks.length) stopOfficeDemo('اكتملت المحاكاة الافتراضية. يلزم تنفيذ واختبار الخدمات الحقيقية بصورة مستقلة.');
+    else officeDemoTimer = setTimeout(advanceOfficeDemo, 450);
+  }, 650);
+}
+function startOfficeDemo(){
+  if (officeDemoTimer) return;
+  officeDemoIndex = 0;
+  officeDemoStates = {};
+  officeDemoEvents = [];
+  $('#officeEventLog').textContent = 'بدأ سجل جديد.';
+  renderOfficeBoard();
+  $('#officeDemoStart').disabled = true;
+  $('#officeDemoStop').disabled = false;
+  officeLog('بدأت محاكاة محلية للعرض فقط؛ لا يتم إرسال ملفات أو بيانات.');
+  advanceOfficeDemo();
+}
+$('#officeDemoStart').onclick = startOfficeDemo;
+$('#officeDemoStop').onclick = () => stopOfficeDemo('أوقف المستخدم المحاكاة. لا توجد مهمة حقيقية قيد التنفيذ.');
+$('#officeClearLog').onclick = () => { officeDemoEvents = []; $('#officeEventLog').textContent = 'تم مسح سجل الذاكرة.'; };
+$('#officeCopyLog').onclick = async () => {
+  const value = officeDemoEvents.join('\n');
+  if (!value) return msg('لا توجد أحداث مسجلة. فعّل التسجيل ثم شغّل المحاكاة.', 'err');
+  try { await navigator.clipboard.writeText(value); msg('تم نسخ سجل المحاكاة'); }
+  catch (e) { msg('تعذر النسخ؛ انسخ النص الظاهر في سجل الأحداث يدوياً.', 'err'); }
+};
+renderOfficeBoard();
+document.querySelectorAll('#officeScene [data-agent]').forEach(station => {
+  station.addEventListener('click', () => {
+    $('#officeSceneDetail').textContent = station.querySelector('b').textContent + ' — ' +
+      station.querySelector('small').textContent + '. هذه محطة تعريفية؛ لا يوجد تنفيذ حي مرتبط بها.';
+  });
+});
+
 async function runAgentOperation(payload){
   const out = $('#agentTaskResult');
   out.textContent = 'جارٍ التنفيذ…';
@@ -650,6 +800,23 @@ $('#agentExtract').onclick = async () => {
   };
   reader.onerror = () => msg('تعذر قراءة الملف محلياً', 'err');
   reader.readAsDataURL(file);
+};
+$('#judicialAnalyzePreview').onclick = async () => {
+  const file = $('#agentFile').files[0];
+  const caseText = $('#agentCaseText').value.trim();
+  if (!file && !caseText) return msg('اختر ملفاً أو أدخل نص القضية', 'err');
+  if (file && file.size > 25 * 1024 * 1024) return msg('الحد الأقصى لحجم الملف 25 ميغابايت', 'err');
+  const out = $('#agentTaskResult');
+  const form = new FormData();
+  if (file) form.append('files', file, file.name);
+  if (caseText) form.append('text', caseText);
+  out.textContent = 'جارٍ فحص المستندات واستخراج النص وتحليل الدعوى وتصنيفها…';
+  try {
+    const data = await api('/admin/judicial-office/analyze-preview', {method:'POST', body:form});
+    out.textContent = JSON.stringify(data, null, 2);
+  } catch (e) {
+    out.textContent = 'تعذر إكمال التحليل: ' + e.message;
+  }
 };
 
 $('#monEntity').onchange = loadAudit;
@@ -729,3 +896,5 @@ start().catch(() => logout());
 <script src="/ui/install.js"></script>
 </body>
 </html>
+
+[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
