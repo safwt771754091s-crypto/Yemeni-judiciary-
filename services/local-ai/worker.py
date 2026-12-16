@@ -169,5 +169,3 @@ async def recognize(
     if not raw or len(raw) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="Image is empty or exceeds 15 MiB")
     return await run_in_threadpool(_recognize, raw)
-
-[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
