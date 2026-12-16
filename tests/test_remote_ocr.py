@@ -54,11 +54,36 @@ def test_remote_ocr_is_counted_as_available_engine(monkeypatch):
     monkeypatch.setattr(settings, "ocr_service_token", "test-token")
     monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: False)
     monkeypatch.setattr(document_extraction, "_gemini_available", lambda: False)
+    monkeypatch.setattr(
+        document_extraction,
+        "_remote_ocr_health",
+        lambda: {"configured": True, "available": True, "model_available": True},
+    )
 
     status = document_extraction.ocr_status()
 
     assert status["available"] is True
-    assert "remote-tesseract" in status["engines"]
+    assert "private-ocr" in status["engines"]
+    assert status["remote_service"]["model_available"] is True
+
+
+def test_configured_but_unreachable_remote_ocr_is_not_reported_available(monkeypatch):
+    monkeypatch.setattr(settings, "ocr_enabled", True)
+    monkeypatch.setattr(settings, "ocr_service_url", "http://nuqta-ocr:8080")
+    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
+    monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: False)
+    monkeypatch.setattr(document_extraction, "_gemini_available", lambda: False)
+    monkeypatch.setattr(
+        document_extraction,
+        "_remote_ocr_health",
+        lambda: {"configured": True, "available": False, "error": "TimeoutError"},
+    )
+
+    status = document_extraction.ocr_status()
+
+    assert status["available"] is False
+    assert status["engines"] == []
+    assert status["configured_engines"] == ["private-ocr (غير مستجيب)"]
 
 
 def test_remote_ocr_failure_falls_back_to_gemini(monkeypatch):
@@ -141,3 +166,5 @@ def test_remote_primary_failure_uses_local_tesseract(monkeypatch):
     result = document_extraction._ocr_image("page-image")
 
     assert result == fallback_text
+
+[executed on device: localhost (92dad667-c9b2-4601-b71d-68120924cb5a)]
