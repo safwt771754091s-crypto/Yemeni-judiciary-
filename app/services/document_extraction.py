@@ -243,8 +243,12 @@ def _gemini_ocr_image(image: object) -> str:
 
     retries = min(max(int(settings.gemini_ocr_max_retries), 0), 2)
     attempts = retries + 1
+    retry_delay_budget = sum(
+        min(0.5 * (2 ** attempt), 1.0) for attempt in range(retries)
+    )
     per_attempt_timeout = max(
-        1.0, float(settings.gemini_ocr_timeout_seconds) / attempts
+        1.0,
+        (float(settings.gemini_ocr_timeout_seconds) - retry_delay_budget) / attempts,
     )
     result = None
     for attempt in range(attempts):
