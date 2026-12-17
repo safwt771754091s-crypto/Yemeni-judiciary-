@@ -14,8 +14,8 @@ from app.schemas.intake import (
     AnalysisFinding,
     JudicialAnalysisOut,
 )
-from app.services.case_details import ExtractedDetails
 from app.services.classification import ClassificationResult
+from app.services.case_details import ExtractedDetails
 
 
 _DATE_RE = re.compile(
