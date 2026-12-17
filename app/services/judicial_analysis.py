@@ -4,6 +4,7 @@ This module does not decide the case or opine that a legal defect exists.
 It inventories source-backed material and raises review prompts only.
 Every extracted item points to a source filename and line number.
 """
+# ruff: noqa: I001
 from __future__ import annotations
 
 import re
