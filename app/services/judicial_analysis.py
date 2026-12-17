@@ -26,7 +26,7 @@ _DATE_RE = re.compile(
 )
 _ARTICLE_RE = re.compile(r"(?:المادة|المواد|مادة)\s*([0-9٠-٩]{1,5})")
 _ISSUE_TERMS = (
-    ("الاختصاص", ("عدم اختصاص", "اختصاص المحكمة")),
+    ("الاختصاص", ("عدم اختصاص", "عدم الاختصاص", "بعدم الاختصاص", "اختصاص المحكمة")),
     ("الصفة", ("انعدام الصفة", "عدم الصفة")),
     ("المصلحة", ("انتفاء المصلحة", "انعدام المصلحة")),
     ("التقادم أو المواعيد", ("التقادم", "سقوط الحق", "فوات الميعاد")),
@@ -96,13 +96,16 @@ def build_judicial_analysis(
         for category, terms in _ISSUE_TERMS:
             matched = [term for term in terms if term in cleaned]
             if matched:
+                displayed_terms = (
+                    ["عدم اختصاص"] if category == "الاختصاص" else matched
+                )
                 findings.append(AnalysisFinding(
                     category="procedural_screening" if category != "الإثبات" else "evidence",
                     severity="info",
                     title=f"مؤشر يستحق المراجعة: {category}",
                     description=(
                         "وردت العبارة التالية في الملف؛ هذا مؤشر للفحص وليس إثباتاً "
-                        "لوجود دفع صحيح أو عيب قانوني: " + "، ".join(matched)
+                        "لوجود دفع صحيح أو عيب قانوني: " + "، ".join(displayed_terms)
                     ),
                     source_refs=[_line_ref("النص الموحّد", number)],
                     status="requires_legal_review",
