@@ -239,7 +239,7 @@ async def execute_intake_agents(
             )
             legal_results = [item.model_dump(mode="json") for item in articles]
             legal_warnings = list(retrieval_warnings)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             legal_warnings.append(
                 "انتهت المهلة المحددة للبحث القانوني؛ احتُفظ بنتائج استخراج الدعوى دون إحالات قانونية."
             )
