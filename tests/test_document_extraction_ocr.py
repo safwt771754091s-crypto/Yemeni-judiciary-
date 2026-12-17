@@ -260,4 +260,4 @@ class TestGeminiVisionFallback:
             image.close()
 
         assert len(calls) == 2
-        assert timeouts == [10.0, 10.0]
+        assert timeouts == [9.75, 9.75]
