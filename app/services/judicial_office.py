@@ -141,3 +141,108 @@ def analyze_intake_preview(
         "persisted": False,
         "notice": "اكتمل استخراج النص والتحليل والتصنيف الأولي فقط. لم تُحفظ القضية ولم يُجرَ بحث قانوني أو إصدار مسودة حكم.",
     }
+
+
+async def execute_intake_agents(
+    files: list[tuple[str, bytes, str | None]],
+    extra_text: str | None = None,
+    declared_case_type: str | None = None,
+) -> dict[str, Any]:
+    """Execute the non-persistent intake agents and legal retrieval in-process.
+
+    This is an analysis workflow, not a case submission: it never writes case
+    records or creates a judgment. The final-draft reviewer is explicitly
+    blocked until a real draft exists in the authenticated case pipeline.
+    """
+    import asyncio
+    import time
+
+    from starlette.concurrency import run_in_threadpool
+
+    from app.services.retrieval import retrieval_service
+
+    started = time.perf_counter()
+    result = await run_in_threadpool(
+        analyze_intake_preview, files, extra_text, declared_case_type
+    )
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
+
+    if result.get("status") != "analysis_complete":
+        result["office"] = "مكتب القاضي الذكي"
+        result["mode"] = "analysis_only"
+        result["tasks"] = [
+            {"id": "inspect", "agent": "document_examiner", "status": "completed"},
+            {"id": "extract", "agent": "arabic_ocr", "status": "failed_or_empty"},
+            {"id": "analyse", "agent": "case_analyst", "status": "blocked"},
+            {"id": "classify", "agent": "classification_specialist", "status": "blocked"},
+            {"id": "procedure", "agent": "procedure_reviewer", "status": "blocked"},
+            {"id": "legal", "agent": "legal_researcher", "status": "blocked"},
+            {"id": "review", "agent": "draft_reviewer", "status": "blocked_no_draft"},
+        ]
+        result["processing_ms"] = elapsed_ms
+        return result
+
+    details = result.get("extracted_details") or {}
+    classification = result.get("classification") or {}
+    procedure_findings: list[str] = []
+    for field, label in (
+        ("case_number", "رقم القضية"),
+        ("court_name", "المحكمة"),
+        ("plaintiff_name", "اسم المدعي"),
+        ("defendant_name", "اسم المدعى عليه"),
+        ("subject_matter", "موضوع الدعوى"),
+    ):
+        if not details.get(field):
+            procedure_findings.append(f"لم يُستخرج {label}؛ يلزم التحقق من أصل الملف.")
+    if classification.get("requires_review"):
+        procedure_findings.append("درجة ثقة التصنيف تستلزم مراجعة بشرية.")
+    if classification.get("criminal_flag") and classification.get("case_type") != "جنائي":
+        procedure_findings.append("ظهرت مؤشرات جنائية مع تصنيف غير جنائي؛ يلزم فحص الاختصاص.")
+
+    query_parts = [
+        str(details.get("subject_matter") or ""),
+        str(details.get("facts_summary") or ""),
+        " ".join(str(x) for x in (details.get("claims") or [])[:5]),
+        " ".join(str(x) for x in (details.get("defences") or [])[:5]),
+    ]
+    legal_query = " ".join(part for part in query_parts if part).strip()
+    legal_results: list[dict[str, Any]] = []
+    legal_warnings: list[str] = []
+    if len(legal_query) >= 3:
+        try:
+            articles, retrieval_warnings = await retrieval_service.retrieve_for_case(
+                case={
+                    "case_type": classification.get("case_type"),
+                    "subject_matter": details.get("subject_matter"),
+                    "facts_summary": details.get("facts_summary"),
+                    "plaintiff_claims": details.get("claims") or [],
+                    "defendant_responses": details.get("defences") or [],
+                    "legal_basis": details.get("legal_basis") or [],
+                },
+                top_k=8,
+                case_type=classification.get("case_type"),
+            )
+            legal_results = [item.model_dump(mode="json") for item in articles]
+            legal_warnings = list(retrieval_warnings)
+        except Exception:
+            # Retrieval failure is visible and does not invalidate extracted facts.
+            legal_warnings.append("تعذر استرجاع المواد القانونية في هذه المحاولة؛ لم تُنشأ إحالات قانونية تخمينية.")
+
+    result["office"] = "مكتب القاضي الذكي"
+    result["mode"] = "analysis_only"
+    result["tasks"] = [
+        {"id": "inspect", "agent": "document_examiner", "status": "completed"},
+        {"id": "extract", "agent": "arabic_ocr", "status": "completed" if any(d.get("used_ocr") for d in result.get("documents", [])) else "completed_or_text_layer"},
+        {"id": "analyse", "agent": "case_analyst", "status": "completed"},
+        {"id": "classify", "agent": "classification_specialist", "status": "completed"},
+        {"id": "procedure", "agent": "procedure_reviewer", "status": "completed", "findings": procedure_findings},
+        {"id": "legal", "agent": "legal_researcher", "status": "completed" if legal_results else "warning", "result_count": len(legal_results), "warnings": legal_warnings},
+        {"id": "review", "agent": "draft_reviewer", "status": "blocked_no_draft", "reason": "هذه معاينة تحليلية بلا مسودة حكم؛ تتم مراجعة المسودة بعد توليدها عبر مسار القضية المعتمد."},
+    ]
+    result["legal_research"] = legal_results
+    result["procedure_review"] = {"findings": procedure_findings, "requires_human_review": bool(procedure_findings)}
+    result["warnings"] = list(result.get("warnings") or []) + legal_warnings
+    result["processing_ms"] = round((time.perf_counter() - started) * 1000, 2)
+    result["persisted"] = False
+    result["notice"] = "نُفذت مهام الفحص والاستخراج والتحليل والتصنيف والمراجعة الإجرائية والبحث القانوني داخل المنصة. لم تُنشأ قضية أو مسودة حكم؛ اعتماد النتائج يتطلب مراجعة بشرية."
+    return result
