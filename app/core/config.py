@@ -128,6 +128,12 @@ class Settings(BaseSettings):
     # --- uploads ---
     max_upload_mb: int = 25
     upload_dir: str = "./var/uploads"
+    # Neon Object Storage (S3-compatible). Empty by default: fail closed.
+    object_storage_bucket: str | None = None
+    aws_access_key_id: str | None = None
+    aws_secret_access_key: str | None = None
+    aws_endpoint_url_s3: str | None = None
+    aws_region: str | None = None
     max_upload_files: int = 10
     max_case_text_chars: int = 200_000
 
@@ -252,6 +258,11 @@ class Settings(BaseSettings):
 
     @field_validator(
         "llm_api_key",
+        "aws_access_key_id",
+        "aws_secret_access_key",
+        "aws_endpoint_url_s3",
+        "aws_region",
+        "object_storage_bucket",
         "gemini_api_key",
         "ocr_service_url",
         "ocr_service_token",
