@@ -160,6 +160,7 @@ async def execute_intake_agents(
 
     from starlette.concurrency import run_in_threadpool
 
+    from app.core.config import settings
     from app.services.retrieval import retrieval_service
 
     started = time.perf_counter()
