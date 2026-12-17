@@ -386,12 +386,34 @@ async def run_intake_pipeline(
     """Run the full RAG pipeline over a structured case and package the result."""
     from app.services.pipeline import case_pipeline
 
+    from app.services.judicial_analysis import build_judicial_analysis
+
+    judicial_analysis = build_judicial_analysis(
+        combined_text=combined_text,
+        documents=documents,
+        details=details,
+        classification=classification,
+    )
+
     pipeline: CaseSubmissionResponse | None = None
     status = "structured"
     judgment_id: uuid.UUID | None = None
     case_id: uuid.UUID | None = None
 
-    if submission.generate_judgment and settings.intake_auto_judgment:
+    draft_blockers: list[str] = []
+    if not details.plaintiff_name:
+        draft_blockers.append("تحديد المدعي من مستند أصلي أو تصحيح بشري")
+    if not details.defendant_name:
+        draft_blockers.append("تحديد المدعى عليه من مستند أصلي أو تصحيح بشري")
+    if not details.claims:
+        draft_blockers.append("استخراج طلبات الدعوى أو إدخالها ومراجعتها بشرياً")
+    if not combined_text.strip():
+        draft_blockers.append("استخراج نص قابل للتحليل من مستندات القضية")
+
+    if submission.generate_judgment and settings.intake_auto_judgment and draft_blockers:
+        warnings.extend("توقفت المسودة حتى استكمال: " + item for item in draft_blockers)
+        status = CASE_STATUS_UNDER_REVIEW
+    elif submission.generate_judgment and settings.intake_auto_judgment:
         pipeline = await case_pipeline.submit(submission, scope=scope)
         case_id = pipeline.case.id
         judgment_id = pipeline.judgment_id
@@ -435,6 +457,7 @@ async def run_intake_pipeline(
         classification=intake_service.classification_out(classification),
         routing=JudicialRoutingOut.model_validate(routing.model_dump()),
         details=intake_service.details_out(details),
+        judicial_analysis=judicial_analysis,
         structured_case=submission.model_dump(mode="json"),
         evidence=submission.evidence,
         combined_text=combined_text[: settings.max_case_text_chars] or None,
