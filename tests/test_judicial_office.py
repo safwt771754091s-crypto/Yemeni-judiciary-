@@ -212,6 +212,7 @@ async def test_in_process_executor_bounds_legal_retrieval_timeout(monkeypatch):
     from app.core.config import settings
     from app.services import judicial_office
 
+    monkeypatch.setattr(settings, "judicial_office_retrieval_timeout_seconds", 0.01)
     monkeypatch.setattr(
         judicial_office,
         "analyze_intake_preview",
@@ -232,7 +233,7 @@ async def test_in_process_executor_bounds_legal_retrieval_timeout(monkeypatch):
     )
 
     async def slow_retrieval(**kwargs):
-        await asyncio.sleep(settings.judicial_office_retrieval_timeout_seconds + 1)
+        await asyncio.sleep(0.05)
         return ([], [])
 
     monkeypatch.setattr(
