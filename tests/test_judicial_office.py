@@ -209,6 +209,7 @@ async def test_in_process_executor_blocks_downstream_agents_when_ocr_returns_no_
 
 async def test_in_process_executor_bounds_legal_retrieval_timeout(monkeypatch):
     import asyncio
+
     from app.core.config import settings
     from app.services import judicial_office
 
