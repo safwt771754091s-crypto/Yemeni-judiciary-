@@ -9,13 +9,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.services.case_details import ExtractedDetails
-from app.services.classification import ClassificationResult
 from app.schemas.intake import (
     AnalysisEvidence,
     AnalysisFinding,
     JudicialAnalysisOut,
 )
+from app.services.case_details import ExtractedDetails
+from app.services.classification import ClassificationResult
+
 
 _DATE_RE = re.compile(
     r"(?<![0-9٠-٩])([0-9٠-٩]{1,2}[/-][0-9٠-٩]{1,2}[/-][0-9٠-٩]{2,4}|"
