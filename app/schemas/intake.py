@@ -123,8 +123,47 @@ class CaseExtractRequest(BaseModel):
 
 class CaseExtractResponse(BaseModel):
     details: CaseDetailsOut
+    judicial_analysis: JudicialAnalysisOut | None = Field(default=None, description="تحليل أولي موثق يسبق إعداد المسودة")
     classification: CaseClassificationOut
     warnings: list[str] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Grounded judicial analysis (pre-draft)
+# ---------------------------------------------------------------------------
+class AnalysisFinding(BaseModel):
+    category: str
+    severity: str = Field(description="info|warning|critical")
+    title: str
+    description: str
+    source_refs: list[str] = Field(default_factory=list)
+    status: str = Field(description="needs_verification|requires_legal_review|missing_information")
+    
+
+class AnalysisEvidence(BaseModel):
+    title: str
+    source_ref: str
+    extracted_text_available: bool = False
+    page_count: int = 0
+    ocr_used: bool = False
+    text_quality: str = "low"
+    note: str = ""
+
+
+class JudicialAnalysisOut(BaseModel):
+    summary: str
+    parties: dict[str, str | None] = Field(default_factory=dict)
+    claims: list[str] = Field(default_factory=list)
+    defences: list[str] = Field(default_factory=list)
+    facts_summary: str | None = None
+    timeline: list[dict[str, str]] = Field(default_factory=list)
+    evidence: list[AnalysisEvidence] = Field(default_factory=list)
+    asserted_legal_articles: list[dict[str, str]] = Field(default_factory=list)
+    findings: list[AnalysisFinding] = Field(default_factory=list)
+    unresolved_questions: list[str] = Field(default_factory=list)
+    classification_confidence: float = Field(ge=0.0, le=1.0)
+    requires_human_review: bool = True
+    legal_conclusion_issued: bool = False
 
 
 # ---------------------------------------------------------------------------
