@@ -138,7 +138,7 @@ class AnalysisFinding(BaseModel):
     description: str
     source_refs: list[str] = Field(default_factory=list)
     status: str = Field(description="needs_verification|requires_legal_review|missing_information")
-    
+
 
 class AnalysisEvidence(BaseModel):
     title: str
@@ -186,6 +186,9 @@ class IntakeResponse(BaseModel):
         default=None, description="أبعاد التوجيه القضائي: الدرجة والمرحلة وطبيعة الطلب"
     )
     details: CaseDetailsOut
+    judicial_analysis: JudicialAnalysisOut | None = Field(
+        default=None, description="تحليل أولي موثق يسبق إعداد المسودة"
+    )
     structured_case: dict[str, Any] = Field(
         default_factory=dict, description="الحقول التي ستُقدَّم إلى محرك الحكم"
     )
