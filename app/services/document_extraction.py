@@ -110,7 +110,8 @@ def _remote_ocr_available() -> bool:
 
 def _remote_ocr_health() -> dict[str, object]:
     """Probe the configured private OCR worker instead of trusting its URL alone."""
-    import json
+    import contextlib
+import json
     import urllib.request
 
     if not _remote_ocr_available():
@@ -260,10 +261,8 @@ def _gemini_ocr_image(image: object) -> str:
             # Retry only transient capacity/rate-limit/server errors. Keep the
             # total network wait bounded by splitting the configured page budget.
             if exc.code in {429, 500, 502, 503, 504} and attempt < retries:
-                try:
+                with contextlib.suppress(Exception):
                     exc.close()
-                except Exception:
-                    pass
                 time.sleep(min(0.5 * (2 ** attempt), 1.0))
                 continue
             try:
