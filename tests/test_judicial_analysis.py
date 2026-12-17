@@ -1,0 +1,84 @@
+"""Tests for the grounded pre-draft judicial analysis."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from app.services.case_details import case_details_extractor
+from app.services.intake import intake_service
+from app.services.judicial_analysis import build_judicial_analysis
+
+
+def test_analysis_links_screening_flags_to_source_lines():
+    text = """المحكمة الابتدائية
+المدعي: فاطمة علي
+المدعى عليه: محمد حسن
+الوقائع: امتنع عن النفقة.
+الطلبات
+1. إلزام المدعى عليه بالنفقة.
+الدفوع
+يدفع المدعى عليه بعدم الاختصاص.
+وفقاً للمادة 146 من القانون المدني اليمني.
+"""
+    details = case_details_extractor.extract(text)
+    classification = intake_service.classify(text, details=details)
+    document = SimpleNamespace(
+        filename="دعوى.txt",
+        text=text,
+        page_count=1,
+        used_ocr=False,
+        text_quality="high",
+    )
+
+    report = build_judicial_analysis(
+        combined_text=f"=== مستند: دعوى.txt ===\n{text}",
+        documents=[document],
+        details=details,
+        classification=classification,
+    )
+
+    assert report.legal_conclusion_issued is False
+    assert report.evidence[0].source_ref == "دعوى.txt"
+    assert any(
+        "عدم اختصاص" in finding.description and finding.source_refs
+        for finding in report.findings
+    )
+    assert report.asserted_legal_articles
+    assert report.asserted_legal_articles[0]["verification"] == "unverified"
+
+
+def test_analysis_does_not_treat_missing_defence_as_admission():
+    text = "المدعي: علي محمد\nالمدعى عليه: حسن أحمد\nالطلبات\nإلزامه بسداد الدين."
+    details = case_details_extractor.extract(text)
+    classification = intake_service.classify(text, details=details)
+
+    report = build_judicial_analysis(
+        combined_text=text,
+        documents=[],
+        details=details,
+        classification=classification,
+    )
+
+    defence_finding = next(
+        finding for finding in report.findings if finding.category == "defences"
+    )
+    assert "لا يعني ذلك عدم وجود دفاع" in defence_finding.description
+    assert report.legal_conclusion_issued is False
+    assert report.requires_human_review is True
+
+
+def test_analysis_reports_missing_parties_and_claims_as_gaps():
+    text = "الوقائع: وردت وقائع عامة دون أسماء أطراف أو طلبات محددة."
+    details = case_details_extractor.extract(text)
+    classification = intake_service.classify(text, details=details)
+
+    report = build_judicial_analysis(
+        combined_text=text,
+        documents=[],
+        details=details,
+        classification=classification,
+    )
+
+    titles = {finding.title for finding in report.findings}
+    assert "لم يُحدد اسم المدعي" in titles
+    assert "لم يُحدد اسم المدعى عليه" in titles
+    assert "طلبات الدعوى غير واضحة" in titles
