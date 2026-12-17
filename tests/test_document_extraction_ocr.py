@@ -209,3 +209,55 @@ class TestGeminiVisionFallback:
         assert result.used_ocr is True
         assert "المحكمة الابتدائية التجارية" in result.text
         assert result.pages[0].method == "ocr"
+
+
+    def test_gemini_retries_transient_503_within_bounded_timeout(self, monkeypatch):
+        import json
+        import urllib.error
+        import urllib.request
+
+        from PIL import Image
+
+        from app.core.config import settings
+        from app.services import document_extraction as extraction
+
+        monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+        monkeypatch.setattr(settings, "gemini_ocr_timeout_seconds", 20.0)
+        monkeypatch.setattr(settings, "gemini_ocr_max_retries", 1)
+        calls = []
+        timeouts = []
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps({
+                    "candidates": [{
+                        "content": {"parts": [{"text": "نص المحكمة"}]}
+                    }]
+                }).encode()
+
+        def fake_urlopen(request, timeout):
+            calls.append(request)
+            timeouts.append(timeout)
+            if len(calls) == 1:
+                raise urllib.error.HTTPError(
+                    request.full_url, 503, "busy", {}, None
+                )
+            return Response()
+
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+        monkeypatch.setattr("time.sleep", lambda seconds: None)
+
+        image = Image.new("RGB", (16, 16), "white")
+        try:
+            assert extraction._gemini_ocr_image(image) == "نص المحكمة"
+        finally:
+            image.close()
+
+        assert len(calls) == 2
+        assert timeouts == [10.0, 10.0]
