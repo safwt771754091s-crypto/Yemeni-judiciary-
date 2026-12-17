@@ -81,13 +81,17 @@ class NeonObjectStorage:
             Key=key,
             Body=content,
             ContentType=resolved_type,
-            ServerSideEncryption="AES256",
             Metadata={"owner-id": str(owner_id)},
         )
         return StoredObject(
             bucket=self.bucket, key=key, content_type=resolved_type,
             size_bytes=len(content),
         )
+
+    async def delete_case_file(self, *, key: str) -> None:
+        """Remove an object created by a failed multi-file intake reservation."""
+        client = self._client()
+        await asyncio.to_thread(client.delete_object, Bucket=self.bucket, Key=key)
 
     async def get_case_file(self, *, key: str) -> bytes:
         """Read an object by its database key; callers must authorize ownership first."""
