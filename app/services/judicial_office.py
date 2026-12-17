@@ -37,7 +37,7 @@ def office_status() -> dict[str, Any]:
     return {
         "office": "مكتب القاضي الذكي",
         "version": 1,
-        "mode": "workflow_blueprint",
+        "mode": "in_process_agent_executor",
         "agents": [dict(agent) for agent in AGENTS],
         "workflows": [
             {"id": workflow_id, "title": "استلام وتحليل مستندات القضية", "steps": len(steps)}
@@ -50,7 +50,8 @@ def office_status() -> dict[str, Any]:
             "automatic_judgment": False,
             "human_review_required": True,
         },
-        "notice": "هذا سجل الوكلاء وخريطة سير العمل؛ لا يعني أن المهام نُفذت على قضية.",
+        "execution": {"engine": "python_in_process", "external_orchestrator_required": False, "analysis_preview": True, "durable_background_jobs": False},
+        "notice": "الوكلاء ينفذون مهام التحليل والمعالجة المتاحة داخل الخادم؛ المهام الخلفية الدائمة غير مفعلة بعد وتتطلب تخزين ملفات وجدولة موثوقة.",
     }
 
 
@@ -154,7 +155,6 @@ async def execute_intake_agents(
     records or creates a judgment. The final-draft reviewer is explicitly
     blocked until a real draft exists in the authenticated case pipeline.
     """
-    import asyncio
     import time
 
     from starlette.concurrency import run_in_threadpool
