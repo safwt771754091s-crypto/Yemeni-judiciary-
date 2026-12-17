@@ -4,12 +4,11 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import OwnerDep
 from app.core.config import settings
 from app.services.judicial_office import (
-    analyze_intake_preview,
+    execute_intake_agents,
     office_status,
     workflow_plan,
 )
@@ -76,6 +75,4 @@ async def analyze_preview(
         raise HTTPException(status_code=413, detail="إجمالي حجم الملفات يتجاوز الحد المسموح.")
     if not uploads and not (text and text.strip()):
         raise HTTPException(status_code=422, detail="أرسل ملفاً واحداً على الأقل أو نص القضية.")
-    return await run_in_threadpool(
-        analyze_intake_preview, uploads, text, declared_case_type
-    )
+    return await execute_intake_agents(uploads, text, declared_case_type)
