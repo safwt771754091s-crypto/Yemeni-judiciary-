@@ -36,7 +36,7 @@ class IntakeJobRepository:
                          current_file, current_page, total_pages, attempts,
                          error_code, created_at, updated_at""",
             job_id, uuid.UUID(str(owner_id)), file_count, object_keys,
-            __import__("json").dumps(metadata or {}),
+            metadata or {},
         )
         return dict(row)
 
@@ -61,7 +61,7 @@ class IntakeJobRepository:
         allowed = {"queued", "running", "succeeded", "partial", "failed", "cancelled"}
         if status not in allowed:
             raise ValueError("حالة مهمة غير معتمدة")
-        return await database.fetchrow(
+        row = await database.fetchrow(
             """update intake_jobs
                   set status = $3, completed_files = $4, current_file = $5,
                       current_page = $6, total_pages = $7, error_code = $8,
@@ -75,6 +75,7 @@ class IntakeJobRepository:
             uuid.UUID(str(job_id)), uuid.UUID(str(owner_id)), status,
             completed_files, current_file, current_page, total_pages, error_code,
         )
+        return dict(row) if row else None
 
 
 intake_jobs = IntakeJobRepository()
