@@ -22,6 +22,7 @@ the rest of the file. The caller receives the text plus a list of warnings.
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import re
 import zipfile
@@ -110,7 +111,6 @@ def _remote_ocr_available() -> bool:
 
 def _remote_ocr_health() -> dict[str, object]:
     """Probe the configured private OCR worker instead of trusting its URL alone."""
-    import contextlib
     import json
     import urllib.request
 
