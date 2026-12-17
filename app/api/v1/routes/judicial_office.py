@@ -4,12 +4,11 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import OwnerDep
 from app.core.config import settings
 from app.services.judicial_office import (
-    analyze_intake_preview,
+    execute_intake_agents,
     office_status,
     workflow_plan,
 )
@@ -34,8 +33,8 @@ async def get_workflow(workflow_id: str, _owner: OwnerDep) -> dict:
     "/analyze-preview",
     summary="تشغيل التحليل الأولي للملفات دون حفظ القضية",
     description=(
-        "يشغّل استخراج المستندات وOCR وتفصيل الدعوى والتصنيف الموجودين في المنصة. "
-        "لا ينشئ سجلاً ولا يستدعي مسودة الحكم أو الخدمات الخارجية."
+        "يشغّل وكلاء الفحص والاستخراج والتحليل والتصنيف والمراجعة الإجرائية والبحث القانوني داخل المنصة. "
+        "هذه معاينة غير حافظة؛ لا تنشئ قضية أو مسودة حكم، ويظل اعتماد النتائج للقاضي."
     ),
 )
 async def analyze_preview(
@@ -76,6 +75,4 @@ async def analyze_preview(
         raise HTTPException(status_code=413, detail="إجمالي حجم الملفات يتجاوز الحد المسموح.")
     if not uploads and not (text and text.strip()):
         raise HTTPException(status_code=422, detail="أرسل ملفاً واحداً على الأقل أو نص القضية.")
-    return await run_in_threadpool(
-        analyze_intake_preview, uploads, text, declared_case_type
-    )
+    return await execute_intake_agents(uploads, text, declared_case_type)

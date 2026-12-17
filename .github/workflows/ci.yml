@@ -61,7 +61,7 @@ jobs:
       - name: Validate self-hosted compose overlay
         run: |
           touch .env
-          OCR_SERVICE_TOKEN=ci-test-token docker compose -f docker-compose.yml -f docker-compose.local-ai.yml config --quiet
+          COMPOSE_PROFILES=local-db POSTGRES_PASSWORD=ci-test-password OCR_SERVICE_TOKEN=ci-test-token N8N_DB_PASSWORD=ci-test-password N8N_ENCRYPTION_KEY=ci-test-encryption-key docker compose -f docker-compose.yml -f docker-compose.local-ai.yml config --quiet
 
       - name: Build image
         run: docker build -t legal-ai-platform:ci .

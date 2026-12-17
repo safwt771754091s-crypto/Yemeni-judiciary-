@@ -22,6 +22,7 @@ the rest of the file. The caller receives the text plus a list of warnings.
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import re
 import zipfile
@@ -239,27 +240,48 @@ def _gemini_ocr_image(image: object) -> str:
         },
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(request, timeout=settings.gemini_ocr_timeout_seconds) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        # Google's response body contains the actionable API error. Never log
-        # request headers, URL parameters, or credentials.
+    import time
+
+    retries = min(max(int(settings.gemini_ocr_max_retries), 0), 2)
+    attempts = retries + 1
+    retry_delay_budget = sum(
+        min(0.5 * (2 ** attempt), 1.0) for attempt in range(retries)
+    )
+    per_attempt_timeout = max(
+        1.0,
+        (float(settings.gemini_ocr_timeout_seconds) - retry_delay_budget) / attempts,
+    )
+    result = None
+    for attempt in range(attempts):
         try:
-            raw_error = exc.read(2048).decode("utf-8", errors="replace")
-            parsed_error = json.loads(raw_error) if raw_error else {}
-            detail = (
-                (parsed_error.get("error") or {}).get("message")
-                if isinstance(parsed_error, dict)
-                else None
-            )
-        except Exception:
-            detail = None
-        detail = " ".join(str(detail or "").split())[:400]
-        message = f"Gemini Vision OCR returned HTTP {exc.code}"
-        if detail:
-            message += f": {detail}"
-        raise RuntimeError(message) from None
+            with urllib.request.urlopen(request, timeout=per_attempt_timeout) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as exc:
+            # Retry only transient capacity/rate-limit/server errors. Keep the
+            # total network wait bounded by splitting the configured page budget.
+            if exc.code in {429, 500, 502, 503, 504} and attempt < retries:
+                with contextlib.suppress(Exception):
+                    exc.close()
+                time.sleep(min(0.5 * (2 ** attempt), 1.0))
+                continue
+            try:
+                raw_error = exc.read(2048).decode("utf-8", errors="replace")
+                parsed_error = json.loads(raw_error) if raw_error else {}
+                detail = (
+                    (parsed_error.get("error") or {}).get("message")
+                    if isinstance(parsed_error, dict)
+                    else None
+                )
+            except Exception:
+                detail = None
+            detail = " ".join(str(detail or "").split())[:400]
+            message = f"Gemini Vision OCR returned HTTP {exc.code}"
+            if detail:
+                message += f": {detail}"
+            raise RuntimeError(message) from None
+    if result is None:
+        raise RuntimeError("Gemini Vision OCR failed without a response")
     candidates = result.get("candidates") or []
     parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
     text = "\n".join(str(part.get("text", "")) for part in parts if part.get("text"))

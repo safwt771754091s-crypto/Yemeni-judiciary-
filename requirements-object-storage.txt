@@ -1,0 +1,4 @@
+# Optional dependency for deployments that explicitly run the Neon S3-compatible storage adapter.
+# Do not install this in the Vercel API bundle unless its size budget has been verified.
+-r requirements.txt
+boto3>=1.35,<2.0
