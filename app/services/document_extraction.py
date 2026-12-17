@@ -111,7 +111,7 @@ def _remote_ocr_available() -> bool:
 def _remote_ocr_health() -> dict[str, object]:
     """Probe the configured private OCR worker instead of trusting its URL alone."""
     import contextlib
-import json
+    import json
     import urllib.request
 
     if not _remote_ocr_available():
