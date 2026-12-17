@@ -65,7 +65,7 @@ jobs:
           N8N_DB_PASSWORD=ci-n8n-test-only \
           N8N_ENCRYPTION_KEY=ci-encryption-test-key-only \
           OCR_SERVICE_TOKEN=ci-test-token \
-            docker compose -f docker-compose.yml -f docker-compose.local-ai.yml config --quiet
+            docker compose --profile local-db -f docker-compose.yml -f docker-compose.local-ai.yml config --quiet
 
       - name: Build image
         run: docker build -t legal-ai-platform:ci .
