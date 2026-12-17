@@ -105,6 +105,8 @@ class Settings(BaseSettings):
     # --- retrieval ---
     retrieval_top_k: int = 8
     retrieval_candidates: int = 40
+    #: Maximum wall-clock time for legal retrieval in the Judicial Office preview.
+    judicial_office_retrieval_timeout_seconds: float = 45.0
     vector_weight: float = 0.65
     keyword_weight: float = 0.35
     rrf_k: int = 60
