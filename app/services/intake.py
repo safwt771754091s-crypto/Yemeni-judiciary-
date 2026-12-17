@@ -384,9 +384,8 @@ async def run_intake_pipeline(
     scope: CaseScope | None = None,
 ) -> IntakeResponse:
     """Run the full RAG pipeline over a structured case and package the result."""
-    from app.services.pipeline import case_pipeline
-
     from app.services.judicial_analysis import build_judicial_analysis
+    from app.services.pipeline import case_pipeline
 
     judicial_analysis = build_judicial_analysis(
         combined_text=combined_text,
