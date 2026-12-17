@@ -205,3 +205,44 @@ async def test_in_process_executor_blocks_downstream_agents_when_ocr_returns_no_
     assert result["tasks"][1]["status"] == "failed_or_empty"
     assert all(task["status"] == "blocked" for task in result["tasks"][2:6])
     assert result["tasks"][6]["status"] == "blocked_no_draft"
+
+
+async def test_in_process_executor_bounds_legal_retrieval_timeout(monkeypatch):
+    import asyncio
+    from app.core.config import settings
+    from app.services import judicial_office
+
+    monkeypatch.setattr(
+        judicial_office,
+        "analyze_intake_preview",
+        lambda files, extra_text, declared_case_type: {
+            "status": "analysis_complete",
+            "documents": [],
+            "extracted_details": {
+                "subject_matter": "مطالبة بدين",
+                "facts_summary": "امتناع عن السداد",
+                "claims": "إلزام بالسداد",
+                "defences": "إنكار المديونية",
+                "legal_basis": "المادة 10",
+            },
+            "classification": {"case_type": "مدني"},
+            "warnings": [],
+            "persisted": False,
+        },
+    )
+
+    async def slow_retrieval(**kwargs):
+        await asyncio.sleep(settings.judicial_office_retrieval_timeout_seconds + 1)
+        return ([], [])
+
+    monkeypatch.setattr(
+        "app.services.retrieval.retrieval_service.retrieve_for_case",
+        slow_retrieval,
+    )
+
+    result = await judicial_office.execute_intake_agents([])
+
+    assert result["persisted"] is False
+    assert result["legal_research"] == []
+    assert result["tasks"][5]["status"] == "warning"
+    assert any("انتهت المهلة" in warning for warning in result["warnings"])
