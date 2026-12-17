@@ -155,6 +155,7 @@ async def execute_intake_agents(
     records or creates a judgment. The final-draft reviewer is explicitly
     blocked until a real draft exists in the authenticated case pipeline.
     """
+    import asyncio
     import time
 
     from starlette.concurrency import run_in_threadpool
@@ -199,31 +200,48 @@ async def execute_intake_agents(
     if classification.get("criminal_flag") and classification.get("case_type") != "جنائي":
         procedure_findings.append("ظهرت مؤشرات جنائية مع تصنيف غير جنائي؛ يلزم فحص الاختصاص.")
 
+    def _as_items(value: Any) -> list[Any]:
+        if value is None:
+            return []
+        if isinstance(value, (list, tuple, set)):
+            return list(value)
+        return [value]
+
+    claims = _as_items(details.get("claims"))
+    defences = _as_items(details.get("defences"))
+    legal_basis = _as_items(details.get("legal_basis"))
     query_parts = [
         str(details.get("subject_matter") or ""),
         str(details.get("facts_summary") or ""),
-        " ".join(str(x) for x in (details.get("claims") or [])[:5]),
-        " ".join(str(x) for x in (details.get("defences") or [])[:5]),
+        " ".join(str(x) for x in claims[:5]),
+        " ".join(str(x) for x in defences[:5]),
     ]
     legal_query = " ".join(part for part in query_parts if part).strip()
     legal_results: list[dict[str, Any]] = []
     legal_warnings: list[str] = []
     if len(legal_query) >= 3:
         try:
-            articles, retrieval_warnings = await retrieval_service.retrieve_for_case(
-                case={
-                    "case_type": classification.get("case_type"),
-                    "subject_matter": details.get("subject_matter"),
-                    "facts_summary": details.get("facts_summary"),
-                    "plaintiff_claims": details.get("claims") or [],
-                    "defendant_responses": details.get("defences") or [],
-                    "legal_basis": details.get("legal_basis") or [],
-                },
-                top_k=8,
-                case_type=classification.get("case_type"),
+            articles, retrieval_warnings = await asyncio.wait_for(
+                retrieval_service.retrieve_for_case(
+                    case={
+                        "case_type": classification.get("case_type"),
+                        "subject_matter": details.get("subject_matter"),
+                        "facts_summary": details.get("facts_summary"),
+                        "plaintiff_claims": claims,
+                        "defendant_responses": defences,
+                        "legal_basis": legal_basis,
+                    },
+                    top_k=8,
+                    case_type=classification.get("case_type"),
+                ),
+                timeout=settings.judicial_office_retrieval_timeout_seconds,
             )
             legal_results = [item.model_dump(mode="json") for item in articles]
             legal_warnings = list(retrieval_warnings)
+        except asyncio.TimeoutError:
+            legal_warnings.append(
+                "انتهت المهلة المحددة للبحث القانوني؛ احتُفظ بنتائج استخراج الدعوى دون إحالات قانونية."
+            )
         except Exception:
             # Retrieval failure is visible and does not invalidate extracted facts.
             legal_warnings.append("تعذر استرجاع المواد القانونية في هذه المحاولة؛ لم تُنشأ إحالات قانونية تخمينية.")
