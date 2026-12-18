@@ -107,6 +107,21 @@ class TestIntakeServiceAssembly:
         assert any("المدعي" in g for g in gaps)
         assert any("المدعى عليه" in g for g in gaps)
 
+    def test_gap_assessment_requires_facts_before_drafting(self):
+        details = case_details_extractor.extract(
+            "المدعي: علي محمد\nالمدعى عليه: حسن أحمد\n"
+            "موضوع الدعوى: مطالبة بدين\nرقم القضية 12/2026\n"
+            "الطلبات\nإلزام المدعى عليه بسداد الدين."
+        )
+        classification = intake_service.classify(
+            "المدعي: علي محمد\nالمدعى عليه: حسن أحمد\n"
+            "موضوع الدعوى: مطالبة بدين\nرقم القضية 12/2026\n"
+            "الطلبات\nإلزام المدعى عليه بسداد الدين.",
+            details=details,
+        )
+        gaps = intake_service.assess_gaps(details, classification)
+        assert any("وقائع الدعوى" in gap for gap in gaps)
+
     def test_gap_assessment_flags_criminal_signal_in_civil_case(self):
         """A civil routing that hides a criminal signal must be surfaced."""
         details = case_details_extractor.extract(FAMILY_FILING)
