@@ -409,6 +409,11 @@ async def run_intake_pipeline(
     if not combined_text.strip():
         draft_blockers.append("استخراج نص قابل للتحليل من مستندات القضية")
 
+    review_gaps = intake_service.assess_gaps(details, classification)
+    draft_blockers.extend(
+        gap for gap in review_gaps if gap not in draft_blockers
+    )
+
     if submission.generate_judgment and settings.intake_auto_judgment and draft_blockers:
         warnings.extend("توقفت المسودة حتى استكمال: " + item for item in draft_blockers)
         status = CASE_STATUS_UNDER_REVIEW
@@ -427,7 +432,7 @@ async def run_intake_pipeline(
             "يمكن إضافتها لاحقاً عبر POST /api/v1/cases/{id}/evidence أو بتعديل النص."
         )
 
-    needs_review = intake_service.assess_gaps(details, classification)
+    needs_review = review_gaps
     if needs_review:
         # A draft exists but rests on unconfirmed components. Reporting it as
         # "ready" told the judge the file was complete when the plaintiff's name
