@@ -19,6 +19,14 @@ from app.schemas.common import ORMModel
 # ---------------------------------------------------------------------------
 # Uploads and extraction
 # ---------------------------------------------------------------------------
+class ExtractedPageOut(BaseModel):
+    """Text extracted from one source page, retaining original page numbering."""
+
+    page_number: int = Field(ge=1)
+    text: str = ""
+    method: str = "native"
+
+
 class ExtractedDocument(BaseModel):
     """One uploaded file after text extraction."""
 
@@ -33,6 +41,7 @@ class ExtractedDocument(BaseModel):
     evidence_type: str = Field(default="document", description="نوع الدليل المقترح")
     text_preview: str = Field(default="", description="أول 500 حرف من النص المستخرج")
     text: str | None = Field(default=None, description="النص الكامل (اختياري)")
+    pages: list[ExtractedPageOut] = Field(default_factory=list, description="مقاطع النص مع أرقام صفحات المصدر")
     warnings: list[str] = Field(default_factory=list)
     error: str | None = None
 
