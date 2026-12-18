@@ -109,9 +109,9 @@ class TestIntakeServiceAssembly:
 
     def test_gap_assessment_requires_facts_before_drafting(self):
         details = case_details_extractor.extract(
-            "المدعي: علي محمد\nالمدعى عليه: حسن أحمد\n"
-            "موضوع الدعوى: مطالبة بدين\nرقم القضية 12/2026\n"
-            "الطلبات\nإلزام المدعى عليه بسداد الدين."
+            "المدعي: علي محمد\n\nالمدعى عليه: حسن أحمد\n\n"
+            "موضوع الدعوى: دين\n\nرقم القضية: 12/2026\n\n"
+            "الطلبات\nسداد الدين."
         )
         classification = intake_service.classify(
             "المدعي: علي محمد\nالمدعى عليه: حسن أحمد\n"
