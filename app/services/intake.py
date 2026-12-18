@@ -214,6 +214,8 @@ class IntakeService:
             gaps.append("اسم المدعى عليه (المدعى عليه)")
         if not details.subject_matter:
             gaps.append("موضوع الدعوى")
+        if not details.facts_summary:
+            gaps.append("وقائع الدعوى وتسلسلها")
         if not details.claims:
             gaps.append("طلبات المدعي (الطلبات)")
         if not details.case_number:
