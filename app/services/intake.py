@@ -55,6 +55,7 @@ from app.schemas.intake import (
     CaseClassificationOut,
     CaseDetailsOut,
     ExtractedDocument,
+    ExtractedPageOut,
     IntakeResponse,
     JudicialRoutingOut,
 )
@@ -246,6 +247,7 @@ class IntakeService:
             evidence_type=guess_evidence_type(result.filename),
             text_preview=result.text[:500],
             text=result.text or None,
+            pages=[ExtractedPageOut(page_number=page.number, text=page.text, method=page.method) for page in result.pages],
             warnings=result.warnings,
             error=result.error,
         )
