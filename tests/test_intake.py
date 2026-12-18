@@ -197,6 +197,26 @@ class TestIntakeApi:
         assert body["judgment_id"] is None
         assert body["status"] == "structured"
 
+    async def test_intake_blocks_auto_draft_when_required_case_data_is_missing(
+        self, client, seeded_store
+    ):
+        headers = await _auth_headers(client)
+        r = await client.post(
+            "/api/v1/cases/intake",
+            headers=headers,
+            data={
+                "text": "الوقائع: وردت وقائع عامة دون أسماء أطراف أو طلبات محددة.",
+                "generate_judgment": "true",
+            },
+        )
+        assert r.status_code == 201, r.text
+        body = r.json()
+        assert body["pipeline"] is None
+        assert body["judgment_id"] is None
+        assert body["status"] == "under_review"
+        assert body["needs_human_review"]
+        assert any("توقفت المسودة" in warning for warning in body["warnings"])
+
     async def test_intake_rejects_empty_request(self, client):
         headers = await _auth_headers(client)
         r = await client.post("/api/v1/cases/intake", headers=headers, data={})
