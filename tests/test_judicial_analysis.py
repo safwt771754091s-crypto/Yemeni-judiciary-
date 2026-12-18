@@ -27,6 +27,7 @@ def test_analysis_links_screening_flags_to_source_lines():
         page_count=1,
         used_ocr=False,
         text_quality="high",
+        pages=[SimpleNamespace(page_number=7, text=text, method="native")],
     )
 
     report = build_judicial_analysis(
@@ -38,6 +39,8 @@ def test_analysis_links_screening_flags_to_source_lines():
 
     assert report.legal_conclusion_issued is False
     assert report.evidence[0].source_ref == "دعوى.txt"
+    assert any("دعوى.txt:صفحة 7:سطر" in ref for finding in report.findings for ref in finding.source_refs)
+    assert report.asserted_legal_articles[0]["source_ref"].startswith("دعوى.txt:صفحة 7:سطر")
     assert any(
         "عدم اختصاص" in finding.description and finding.source_refs
         for finding in report.findings
