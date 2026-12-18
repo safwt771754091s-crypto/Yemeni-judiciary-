@@ -67,7 +67,7 @@ def test_analysis_does_not_treat_missing_defence_as_admission():
 
 
 def test_analysis_reports_missing_parties_and_claims_as_gaps():
-    text = "الوقائع: وردت وقائع عامة دون أسماء أطراف أو طلبات محددة."
+    text = "ملف موجز\n\nبيانات غير مكتملة"
     details = case_details_extractor.extract(text)
     classification = intake_service.classify(text, details=details)
 
