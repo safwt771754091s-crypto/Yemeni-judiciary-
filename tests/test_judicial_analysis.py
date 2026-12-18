@@ -82,3 +82,5 @@ def test_analysis_reports_missing_parties_and_claims_as_gaps():
     assert "لم يُحدد اسم المدعي" in titles
     assert "لم يُحدد اسم المدعى عليه" in titles
     assert "طلبات الدعوى غير واضحة" in titles
+    assert "وقائع الدعوى غير مستخرجة" in titles
+    assert "رقم القضية غير محدد" in titles
