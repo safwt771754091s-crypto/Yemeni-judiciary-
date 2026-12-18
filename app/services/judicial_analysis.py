@@ -73,43 +73,63 @@ def build_judicial_analysis(
             note="وجود المستند أو نصه لا يثبت وحده صحته أو حجيته أو صحة مضمونه.",
         ))
 
-    lines = combined_text.splitlines()
-    for number, line in enumerate(lines, start=1):
-        cleaned = line.strip()
-        if not cleaned:
-            continue
-        for match in _DATE_RE.finditer(cleaned):
-            timeline.append({
-                "date_as_written": match.group(1),
-                "event_text": cleaned[:500],
-                "source_ref": _line_ref("النص الموحّد", number),
-            })
-        for match in _ARTICLE_RE.finditer(cleaned):
-            item = {
-                "article_as_written": match.group(1),
-                "context": cleaned[:500],
-                "source_ref": _line_ref("النص الموحّد", number),
-                "verification": "unverified",
-            }
-            if item not in asserted_articles:
-                asserted_articles.append(item)
-        for category, terms in _ISSUE_TERMS:
-            matched = [term for term in terms if term in cleaned]
-            if matched:
-                displayed_terms = (
-                    ["عدم اختصاص"] if category == "الاختصاص" else matched
-                )
-                findings.append(AnalysisFinding(
-                    category="procedural_screening" if category != "الإثبات" else "evidence",
-                    severity="info",
-                    title=f"مؤشر يستحق المراجعة: {category}",
-                    description=(
-                        "وردت العبارة التالية في الملف؛ هذا مؤشر للفحص وليس إثباتاً "
-                        "لوجود دفع صحيح أو عيب قانوني: " + "، ".join(displayed_terms)
-                    ),
-                    source_refs=[_line_ref("النص الموحّد", number)],
-                    status="requires_legal_review",
-                ))
+    # Scan each extracted page independently so every date, cited article and
+    # procedural indicator points to the original filename and page number.
+    # User-pasted text is kept distinct from uploaded documentary sources.
+    source_pages: list[tuple[str, int | None, str]] = []
+    for document in documents:
+        pages = getattr(document, "pages", None) or []
+        if pages:
+            for page in pages:
+                page_number = getattr(page, "page_number", getattr(page, "number", None))
+                page_text = getattr(page, "text", "") or ""
+                if page_text.strip():
+                    source_pages.append((document.filename, page_number, page_text))
+        elif (document.text or "").strip():
+            source_pages.append((document.filename, None, document.text or ""))
+    known_text = "\\n".join(text for _, _, text in source_pages)
+    if not source_pages and combined_text.strip():
+        source_pages.append(("النص المقدم", None, combined_text))
+    for filename, page_number, page_text in source_pages:
+        for number, line in enumerate(page_text.splitlines(), start=1):
+            cleaned = line.strip()
+            if not cleaned:
+                continue
+            source_ref = (
+                f"{filename}:صفحة {page_number}:سطر {number}"
+                if page_number is not None
+                else f"{filename}:سطر {number}"
+            )
+            for match in _DATE_RE.finditer(cleaned):
+                timeline.append({
+                    "date_as_written": match.group(1),
+                    "event_text": cleaned[:500],
+                    "source_ref": source_ref,
+                })
+            for match in _ARTICLE_RE.finditer(cleaned):
+                item = {
+                    "article_as_written": match.group(1),
+                    "context": cleaned[:500],
+                    "source_ref": source_ref,
+                    "verification": "unverified",
+                }
+                if item not in asserted_articles:
+                    asserted_articles.append(item)
+            for category, terms in _ISSUE_TERMS:
+                matched = [term for term in terms if term in cleaned]
+                if matched:
+                    displayed_terms = ["عدم اختصاص"] if category == "الاختصاص" else matched
+                    findings.append(AnalysisFinding(
+                        category="procedural_screening" if category != "الإثبات" else "evidence",
+                        severity="info",
+                        title=f"مؤشر يستحق المراجعة: {category}",
+                        description=(
+                            "وردت العبارة التالية في الملف؛ هذا مؤشر للفحص وليس إثباتاً "
+                            "لوجود دفع صحيح أو عيب قانوني: " + "، ".join(displayed_terms)
+                        ),
+                        source_refs=[source_ref],
+                        status="requires_legal_review",
+                    ))
 
     if not details.plaintiff_name:
         findings.append(AnalysisFinding(
