@@ -129,6 +129,18 @@ def build_judicial_analysis(
             description="لم تُستخرج طلبات محددة؛ يجب الرجوع إلى صحيفة الدعوى.",
             source_refs=[], status="missing_information",
         ))
+    if not details.facts_summary:
+        findings.append(AnalysisFinding(
+            category="facts", severity="warning", title="وقائع الدعوى غير مستخرجة",
+            description="لم تُستخرج خلاصة وقائع كافية؛ لا يجوز إعداد مسودة حكم قبل مراجعة الوقائع من المستندات الأصلية.",
+            source_refs=[], status="missing_information",
+        ))
+    if not details.case_number:
+        findings.append(AnalysisFinding(
+            category="case_metadata", severity="warning", title="رقم القضية غير محدد",
+            description="لم يُستخرج رقم القضية؛ يلزم التحقق منه من سجل المحكمة أو صحيفة الدعوى.",
+            source_refs=[], status="missing_information",
+        ))
     if details.claims and not details.defences:
         findings.append(AnalysisFinding(
             category="defences", severity="warning", title="لم تُعثر على دفوع أو ردود",
