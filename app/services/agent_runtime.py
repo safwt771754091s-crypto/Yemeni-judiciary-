@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import settings
 from app.schemas.legal import RetrievalQuery
 from app.services.agent_ops import run_diagnostics
+from app.services.agent_squad import squad_status
 from app.services.case_details import case_details_extractor
 from app.services.document_extraction import (
     SUPPORTED_SUFFIXES,
@@ -56,6 +57,10 @@ def capability_status() -> dict[str, Any]:
     return {
         "agent": "unified-judiciary-agent",
         "runtime": "limited_safe_execution",
+        "squad": squad_status(
+            ocr_available=bool(ocr.get("available")),
+            llm_configured=settings.llm_provider != "mock",
+        ),
         "capabilities": [
             {**item, "available": (
                 bool(ocr.get("available")) if item["id"] == "document_extraction"
