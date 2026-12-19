@@ -73,6 +73,7 @@ async def submit_intake(
     plaintiff_name: Annotated[str | None, Form()] = None,
     defendant_name: Annotated[str | None, Form()] = None,
     generate_judgment: Annotated[bool, Form()] = True,
+    persist_case: Annotated[bool, Form(description="حفظ ملف القضية حتى عند تعطيل توليد المسودة")] = False,
     use_llm_classification: Annotated[bool, Form()] = False,
     max_retrieved_articles: Annotated[int, Form(ge=1, le=40)] = 12,
     include_full_text: Annotated[bool, Form()] = False,
@@ -188,6 +189,7 @@ async def submit_intake(
         combined_text=combined,
         started=started,
         scope=build_scope(user),
+        persist_case=persist_case,
     )
 
     if response.judgment_id:
