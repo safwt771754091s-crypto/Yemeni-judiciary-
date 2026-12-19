@@ -1,5 +1,7 @@
 # ---------------------------------------------------------------------------
-# Core runtime (required for the API + RAG engine to run)
+# Core runtime dependencies for the Vercel API function.
+# Keep this file lean: Vercel bundles every installed package into one
+# serverless function, with a hard 500 MB uncompressed size limit.
 # ---------------------------------------------------------------------------
 fastapi==0.166.0
 uvicorn[standard]==0.56.0
@@ -10,15 +12,14 @@ httpx==0.29.0
 asyncpg==0.32.0
 numpy==2.5.5
 python-dotenv==1.2.4
+boto3==1.42.30
 tenacity==9.2.1
-pdfplumber==0.11.11
 
 # ---------------------------------------------------------------------------
-# Document extraction & OCR (case intake)
-# PyMuPDF renders PDF pages to images and reads embedded text layers; Pillow
-# handles images and pytesseract drives the Tesseract OCR binary (which must be
-# installed separately: apt-get install -y tesseract-ocr tesseract-ocr-ara).
-# The intake endpoint degrades gracefully when these are absent.
+# Case document extraction and OCR.
+# PyMuPDF reads embedded PDF text and renders scanned pages; Pillow supports
+# image preprocessing; pytesseract is a lightweight client for an optional
+# system Tesseract binary (installed separately in the Docker deployment).
 # ---------------------------------------------------------------------------
 pymupdf==2.2
 Pillow==13.0.0
@@ -26,21 +27,8 @@ pytesseract==0.3.13
 python-docx==1.2.0
 
 # ---------------------------------------------------------------------------
-# LLM / RAG stack (LangChain + LlamaIndex)
-# Install these for real OpenAI / Anthropic providers. The engine degrades
-# gracefully to a deterministic offline provider when they are absent.
-#
-# openai is capped below 3.x: llama-index-llms-openai requires openai<3, so a
-# 3.x bump is unresolvable until that package widens the range.
+# Hosted LLM SDKs are used directly by app/llm/provider.py.
+# Keep these in the serverless runtime; do not add LangChain/LlamaIndex here.
 # ---------------------------------------------------------------------------
-langchain-core==1.9.3
-langchain-text-splitters==1.2.0
-langchain-openai==1.8.8
-langchain-anthropic==1.9.0
-llama-index-core==0.14.26
-llama-index-vector-stores-postgres==0.10.0
-llama-index-embeddings-openai==0.8.0
-llama-index-llms-openai==0.9.1
 openai==2.54.0
 anthropic==2.19.0
-tiktoken==0.14.0

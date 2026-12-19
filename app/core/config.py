@@ -105,6 +105,8 @@ class Settings(BaseSettings):
     # --- retrieval ---
     retrieval_top_k: int = 8
     retrieval_candidates: int = 40
+    #: Maximum wall-clock time for legal retrieval in the Judicial Office preview.
+    judicial_office_retrieval_timeout_seconds: float = 45.0
     vector_weight: float = 0.65
     keyword_weight: float = 0.35
     rrf_k: int = 60
@@ -126,6 +128,12 @@ class Settings(BaseSettings):
     # --- uploads ---
     max_upload_mb: int = 25
     upload_dir: str = "./var/uploads"
+    # Neon Object Storage (S3-compatible). Empty by default: fail closed.
+    object_storage_bucket: str | None = None
+    aws_access_key_id: str | None = None
+    aws_secret_access_key: str | None = None
+    aws_endpoint_url_s3: str | None = None
+    aws_region: str | None = None
     max_upload_files: int = 10
     max_case_text_chars: int = 200_000
 
@@ -140,6 +148,8 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     gemini_ocr_model: str = "gemini-3.8-flash"
     gemini_ocr_timeout_seconds: float = 45.0
+    # Retry transient Gemini capacity/rate-limit responses without exceeding the page timeout budget.
+    gemini_ocr_max_retries: int = 1
     # Private stateless Docker OCR worker (used on serverless hosts without Tesseract).
     ocr_service_url: str | None = None
     ocr_service_token: str | None = None
@@ -248,6 +258,11 @@ class Settings(BaseSettings):
 
     @field_validator(
         "llm_api_key",
+        "aws_access_key_id",
+        "aws_secret_access_key",
+        "aws_endpoint_url_s3",
+        "aws_region",
+        "object_storage_bucket",
         "gemini_api_key",
         "ocr_service_url",
         "ocr_service_token",

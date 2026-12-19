@@ -10,6 +10,7 @@ GET  /cases/lexicon  - the case-type catalogue and the codes each one searches.
 """
 from __future__ import annotations
 
+import hashlib
 import uuid
 from typing import Annotated, Any
 
@@ -34,6 +35,7 @@ from app.services.intake import (
     intake_service,
     run_intake_pipeline,
 )
+from app.services.object_storage import object_storage
 
 router = APIRouter(prefix="/cases", tags=["intake"])
 logger = get_logger(__name__)
@@ -73,6 +75,7 @@ async def submit_intake(
     plaintiff_name: Annotated[str | None, Form()] = None,
     defendant_name: Annotated[str | None, Form()] = None,
     generate_judgment: Annotated[bool, Form()] = True,
+    persist_case: Annotated[bool, Form(description="حفظ ملف القضية حتى عند تعطيل توليد المسودة")] = False,
     use_llm_classification: Annotated[bool, Form()] = False,
     max_retrieved_articles: Annotated[int, Form(ge=1, le=40)] = 12,
     include_full_text: Annotated[bool, Form()] = False,
@@ -158,8 +161,77 @@ async def submit_intake(
     if use_llm_classification:
         classification = await _refine_classification(classification, combined, warnings)
 
-    # 4. assemble + run the pipeline ---------------------------------------
+    # 4. store original attachments durably before creating evidence rows.
+    # Preview-only requests remain non-persistent and never upload objects.
+    scope = build_scope(user)
+    should_persist = persist_case or (generate_judgment and settings.intake_auto_judgment)
     evidence = intake_service.build_evidence(documents)
+    if should_persist and payloads:
+        if not settings.database_enabled:
+            raise ValidationError(
+                "لا يمكن حفظ مرفقات القضية حفظاً دائماً دون اتصال قاعدة البيانات PostgreSQL."
+            )
+        if not object_storage.configured:
+            raise ValidationError(
+                "التخزين الدائم للمرفقات غير مهيأ. لم تُحفظ القضية؛ يجب إعداد حاوية التخزين ومفاتيحها أولاً."
+            )
+
+        # Upload every original, including files whose OCR failed, so the clerk
+        # can retrieve the source scan and retry extraction later.
+        stored_by_name: dict[str, list[dict[str, Any]]] = {}
+        uploaded_keys: list[str] = []
+        try:
+            for filename, raw, content_type in payloads:
+                stored = await object_storage.put_case_file(
+                    owner_id=scope.user_id,
+                    filename=filename,
+                    content=raw,
+                    content_type=content_type,
+                )
+                uploaded_keys.append(stored.key)
+                stored_by_name.setdefault(filename, []).append(
+                    {
+                        "bucket": stored.bucket,
+                        "key": stored.key,
+                        "content_type": stored.content_type,
+                        "size_bytes": stored.size_bytes,
+                        "sha256": hashlib.sha256(raw).hexdigest(),
+                    }
+                )
+        except Exception as exc:
+            # No case row exists yet. Roll back any objects uploaded in this
+            # reservation so a partial multi-file upload cannot leak orphans.
+            for key in uploaded_keys:
+                try:
+                    await object_storage.delete_case_file(key=key)
+                except Exception:
+                    logger.exception("failed to clean up partial case attachment upload")
+            logger.exception("durable case attachment upload failed")
+            raise ValidationError(
+                "تعذّر حفظ المرفقات في التخزين الدائم؛ لم يتم إيداع القضية. أعد المحاولة أو راجع مسؤول النظام."
+            ) from exc
+
+        # Evidence items are matched in upload order, not by trusting a client
+        # path. The opaque object key is the only stored document reference.
+        for item in evidence:
+            candidates = stored_by_name.get(item.title) or []
+            if not candidates:
+                continue
+            stored_meta = candidates.pop(0)
+            item.document_ref = stored_meta["key"]
+            item.sha256 = stored_meta["sha256"]
+            item.file_size = stored_meta["size_bytes"]
+            item.mime_type = stored_meta["content_type"]
+            item.metadata = {
+                **item.metadata,
+                "durable_storage": {
+                    "provider": "neon_object_storage",
+                    "bucket": stored_meta["bucket"],
+                    "key": stored_meta["key"],
+                },
+            }
+
+    # 5. assemble + run the pipeline ---------------------------------------
     submission = intake_service.build_submission(
         details=details,
         classification=classification,
@@ -187,7 +259,8 @@ async def submit_intake(
         warnings=warnings,
         combined_text=combined,
         started=started,
-        scope=build_scope(user),
+        scope=scope,
+        persist_case=persist_case,
     )
 
     if response.judgment_id:

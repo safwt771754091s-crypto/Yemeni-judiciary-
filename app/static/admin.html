@@ -241,35 +241,25 @@
         <div id="agentCapabilities" class="muted">جارٍ تحميل القدرات…</div>
         <div id="judicialOfficeRoster" style="margin-top:14px"></div>
         <div id="judicialOfficePlan" style="margin-top:10px"></div>
-        <div class="office-scene-wrap">
-          <h3 style="margin:0;text-align:center">المكتب الافتراضي — توزيع فريق العمل</h3>
-          <p class="office-scene-note">مشهد بصري بمنظور CSS ثلاثي الأبعاد؛ اختيار محطة يعرض اختصاصها فقط، ولا يعني أن الوكيل يعمل فعليًا.</p>
-          <div id="officeScene" class="office-scene">
-            <button class="office-station" data-agent="judicial_assistant"><span class="office-avatar">👨🏻‍💼</span><b>المساعد القضائي</b><small>تنسيق العمليات</small></button>
-            <button class="office-station" data-agent="document_examiner"><span class="office-avatar">📁</span><b>فاحص المستندات</b><small>فحص الوثائق</small></button>
-            <button class="office-station" data-agent="arabic_ocr"><span class="office-avatar">🔎</span><b>خبير OCR العربي</b><small>استخراج النص</small></button>
-            <button class="office-station" data-agent="case_analyst"><span class="office-avatar">⚖️</span><b>محلل الدعوى</b><small>الوقائع والطلبات</small></button>
-            <button class="office-station" data-agent="classification_specialist"><span class="office-avatar">🗂️</span><b>مصنف القضايا</b><small>التصنيف الأولي</small></button>
-            <button class="office-station" data-agent="procedure_reviewer"><span class="office-avatar">📋</span><b>مراجع الإجراءات</b><small>التسلسل الإجرائي</small></button>
-            <button class="office-station" data-agent="legal_researcher"><span class="office-avatar">📚</span><b>الباحث القانوني</b><small>التشريعات اليمنية</small></button>
-            <button class="office-station" data-agent="draft_reviewer"><span class="office-avatar">🧾</span><b>مراجع المسودة</b><small>اتساق المخرجات</small></button>
-          </div>
-          <div id="officeSceneDetail" class="office-scene-note" aria-live="polite">اختر محطة لعرض دورها. جميع المحطات تمثيلية في هذه المرحلة.</div>
-        </div>
         <div class="card" style="margin-top:14px;background:var(--panel2)">
-          <h3 style="margin:0">لوحة مهام الوكلاء</h3>
-          <p class="muted">محاكاة تجريبية محلية — ليست تنفيذًا فعليًا. لا تتصل بالخادم ولا تعالج ملفات القضايا.</p>
-          <div class="office-toolbar">
-            <button id="officeDemoStart">بدء المحاكاة</button>
-            <button id="officeDemoStop" class="ghost" disabled>إيقاف</button>
-            <label style="display:flex;align-items:center;gap:6px;margin:0"><input id="officeRecord" type="checkbox" style="width:auto"> تسجيل أحداث المحاكاة في الذاكرة</label>
-            <button id="officeCopyLog" class="ghost">نسخ السجل</button>
-            <button id="officeClearLog" class="ghost">مسح السجل</button>
+          <h3 style="margin:0">تنفيذ استقبال قضية فعلي</h3>
+          <p class="muted">هذا المسار يرسل الملفات إلى خدمة استلام القضايا الحقيقية. ينفذ الاستخراج وOCR والتفصيل والتصنيف والبحث القانوني، ثم يحفظ القضية ويطلب إنشاء مسودة عبر مسار المنصة. لن تُعرض المهمة كمكتملة ما لم يرجع الخادم بمعرّف قضية.</p>
+          <div class="row">
+            <div><label for="officeCaseType">التصنيف المبدئي (قرينة فقط)</label>
+              <select id="officeCaseType">
+                <option value="">استخراج التصنيف آلياً</option>
+                <option value="مدني">مدني</option><option value="تجاري">تجاري</option>
+                <option value="جنائي">جنائي</option><option value="أسري">أحوال شخصية</option>
+                <option value="عمالي">عمالي</option><option value="إداري">إداري</option>
+                <option value="عقاري">عقاري</option><option value="تنفيذ">تنفيذ</option>
+              </select>
+            </div>
+            <div><label for="officeCaseNumber">رقم القضية (إن وجد)</label><input id="officeCaseNumber" maxlength="120" placeholder="يُترك فارغاً إن لم يرد في الأوراق"></div>
           </div>
-          <div id="officeDemoStatus" class="muted" aria-live="polite">المحاكاة متوقفة. لم يتم تنفيذ أي مهمة حقيقية.</div>
-          <div id="officeTaskBoard" class="office-grid"></div>
-          <h4 style="margin:14px 0 6px">سجل أحداث المحاكاة</h4>
-          <div id="officeEventLog" class="office-log" aria-live="polite">لا توجد أحداث مسجلة.</div>
+          <div><label for="officeCourtName">المحكمة</label><input id="officeCourtName" value="المحكمة الابتدائية" maxlength="300"></div>
+          <label style="display:flex;align-items:center;gap:8px;margin-top:10px"><input id="officeConfirmSubmission" type="checkbox" style="width:auto"> أؤكد أنني أريد إيداع هذه القضية في سجل المنصة وتشغيل مسار إعداد المسودة للمراجعة البشرية.</label>
+          <button id="officeSubmitCase" style="margin-top:12px">إيداع القضية وتشغيل المعالجة الفعلية</button>
+          <div id="officeLiveStatus" class="muted" style="margin-top:10px" aria-live="polite">لا توجد مهمة قيد التنفيذ.</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
           <button id="agentRefresh" class="ghost">تحديث القدرات والتشخيص</button>
@@ -290,9 +280,9 @@
         </div>
         <div>
           <label for="agentFile">استخراج نص وثيقة دون حفظها</label>
-          <input id="agentFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.docx,.txt">
+          <input id="agentFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.docx,.txt" multiple>
           <button id="agentExtract" style="margin-top:8px">استخراج النص</button>
-          <button id="judicialAnalyzePreview" class="ghost" style="margin:8px 0 0 8px">تشغيل التحليل المتكامل دون حفظ</button>
+          <button id="judicialAnalyzePreview" class="ghost" style="margin:8px 0 0 8px">معاينة التحليل دون حفظ</button>
         </div>
         <div id="agentTaskResult" class="muted" style="margin-top:14px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
       </section>
@@ -638,96 +628,7 @@ async function loadAgentConsole(){
     $('#agentCapabilities').textContent = 'تعذر تحميل القدرات: ' + e.message;
   }
 }
-// --- محاكاة مكتب القاضي: واجهة محلية فقط، بلا API أو تخزين دائم ---
-const officeDemoTasks = [
-  {id:'inspect',name:'فحص المستندات',agent:'فاحص المستندات',detail:'محاكاة التحقق من قائمة الملفات'},
-  {id:'extract',name:'استخراج النص وOCR',agent:'أخصائي OCR العربي',detail:'محاكاة نتيجة استخراج افتراضية'},
-  {id:'analyse',name:'تحليل عناصر الدعوى',agent:'محلل الدعوى',detail:'محاكاة تحديد الأطراف والطلبات'},
-  {id:'classify',name:'تصنيف الدعوى',agent:'مصنف القضايا',detail:'محاكاة اقتراح التصنيف'},
-  {id:'procedure',name:'مراجعة الإجراءات',agent:'مراجع الإجراءات',detail:'محاكاة قائمة تحقق إجرائية'},
-  {id:'legal',name:'البحث القانوني',agent:'الباحث القانوني',detail:'محاكاة إحالة للبحث دون استرجاع قوانين'},
-  {id:'review',name:'مراجعة الاتساق',agent:'مراجع المخرجات',detail:'محاكاة تقرير نواقص للمراجعة البشرية'}
-];
-let officeDemoIndex = 0;
-let officeDemoTimer = null;
-let officeDemoEvents = [];
-let officeDemoStates = {};
-function officeLog(message){
-  const line = '[' + new Date().toLocaleTimeString('ar') + '] ' + message;
-  if ($('#officeRecord').checked) officeDemoEvents.push(line);
-  $('#officeEventLog').textContent = officeDemoEvents.length ? officeDemoEvents.join('\n') : line;
-  $('#officeDemoStatus').textContent = message;
-  const completed = Object.values(officeDemoStates).filter(state => state === 'done').length;
-  $('#officeDemoStatus').textContent += ' (' + completed + '/' + officeDemoTasks.length + ' خطوات)';
-}
-function renderOfficeBoard(){
-  $('#officeTaskBoard').innerHTML = officeDemoTasks.map((task,i) => {
-    const state = officeDemoStates[task.id] || 'waiting';
-    const label = state === 'done' ? 'مكتملة بالمحاكاة' : state === 'running' ? 'جارٍ بالمحاكاة' : state === 'interrupted' ? 'أوقفت قبل الاكتمال' : 'بانتظار المحاكاة';
-    return '<div class="office-task" data-state="' + state + '"><b>' + (i+1) + '. ' +
-      esc(task.name) + '</b><small>' + esc(task.agent) + '</small><small>' +
-      esc(task.detail) + '</small><small>الحالة: ' + label + '</small></div>';
-  }).join('');
-}
-function stopOfficeDemo(message){
-  if (officeDemoTimer) clearTimeout(officeDemoTimer);
-  officeDemoTimer = null;
-  const activeTask = officeDemoTasks[officeDemoIndex];
-  if (activeTask && officeDemoStates[activeTask.id] === 'running') {
-    officeDemoStates[activeTask.id] = 'interrupted';
-    renderOfficeBoard();
-  }
-  $('#officeDemoStart').disabled = false;
-  $('#officeDemoStop').disabled = true;
-  if (message) officeLog(message);
-}
-function advanceOfficeDemo(){
-  if (officeDemoIndex >= officeDemoTasks.length){
-    stopOfficeDemo('اكتملت المحاكاة الافتراضية لجميع الخطوات. لا توجد نتائج فعلية.');
-    return;
-  }
-  const task = officeDemoTasks[officeDemoIndex];
-  officeDemoStates[task.id] = 'running';
-  renderOfficeBoard();
-  officeLog('بدأت محاكاة: ' + task.name + ' — ' + task.agent);
-  officeDemoTimer = setTimeout(() => {
-    officeDemoStates[task.id] = 'done';
-    officeDemoIndex += 1;
-    renderOfficeBoard();
-    officeLog('انتهت محاكاة: ' + task.name + ' (لا OCR ولا بحث قانوني فعلي)');
-    if (officeDemoIndex >= officeDemoTasks.length) stopOfficeDemo('اكتملت المحاكاة الافتراضية. يلزم تنفيذ واختبار الخدمات الحقيقية بصورة مستقلة.');
-    else officeDemoTimer = setTimeout(advanceOfficeDemo, 450);
-  }, 650);
-}
-function startOfficeDemo(){
-  if (officeDemoTimer) return;
-  officeDemoIndex = 0;
-  officeDemoStates = {};
-  officeDemoEvents = [];
-  $('#officeEventLog').textContent = 'بدأ سجل جديد.';
-  renderOfficeBoard();
-  $('#officeDemoStart').disabled = true;
-  $('#officeDemoStop').disabled = false;
-  officeLog('بدأت محاكاة محلية للعرض فقط؛ لا يتم إرسال ملفات أو بيانات.');
-  advanceOfficeDemo();
-}
-$('#officeDemoStart').onclick = startOfficeDemo;
-$('#officeDemoStop').onclick = () => stopOfficeDemo('أوقف المستخدم المحاكاة. لا توجد مهمة حقيقية قيد التنفيذ.');
-$('#officeClearLog').onclick = () => { officeDemoEvents = []; $('#officeEventLog').textContent = 'تم مسح سجل الذاكرة.'; };
-$('#officeCopyLog').onclick = async () => {
-  const value = officeDemoEvents.join('\n');
-  if (!value) return msg('لا توجد أحداث مسجلة. فعّل التسجيل ثم شغّل المحاكاة.', 'err');
-  try { await navigator.clipboard.writeText(value); msg('تم نسخ سجل المحاكاة'); }
-  catch (e) { msg('تعذر النسخ؛ انسخ النص الظاهر في سجل الأحداث يدوياً.', 'err'); }
-};
-renderOfficeBoard();
-document.querySelectorAll('#officeScene [data-agent]').forEach(station => {
-  station.addEventListener('click', () => {
-    $('#officeSceneDetail').textContent = station.querySelector('b').textContent + ' — ' +
-      station.querySelector('small').textContent + '. هذه محطة تعريفية؛ لا يوجد تنفيذ حي مرتبط بها.';
-  });
-});
-
+// لا توجد محاكاة محلية: تُعرض نتائج الوكلاء من استجابات الخادم فقط.
 async function runAgentOperation(payload){
   const out = $('#agentTaskResult');
   out.textContent = 'جارٍ التنفيذ…';
@@ -802,20 +703,60 @@ $('#agentExtract').onclick = async () => {
   reader.readAsDataURL(file);
 };
 $('#judicialAnalyzePreview').onclick = async () => {
-  const file = $('#agentFile').files[0];
+  const files = Array.from($('#agentFile').files || []);
   const caseText = $('#agentCaseText').value.trim();
-  if (!file && !caseText) return msg('اختر ملفاً أو أدخل نص القضية', 'err');
-  if (file && file.size > 25 * 1024 * 1024) return msg('الحد الأقصى لحجم الملف 25 ميغابايت', 'err');
+  if (!files.length && !caseText) return msg('اختر ملفاً أو أدخل نص القضية', 'err');
+  if (files.length > 10 || files.some(file => file.size > 25 * 1024 * 1024)) return msg('الحد الأقصى 10 ملفات، و25 ميغابايت لكل ملف', 'err');
   const out = $('#agentTaskResult');
   const form = new FormData();
-  if (file) form.append('files', file, file.name);
+  files.forEach(file => form.append('files', file, file.name));
   if (caseText) form.append('text', caseText);
-  out.textContent = 'جارٍ فحص المستندات واستخراج النص وتحليل الدعوى وتصنيفها…';
+  out.textContent = 'جارٍ تنفيذ المعاينة غير الحافظة…';
   try {
     const data = await api('/admin/judicial-office/analyze-preview', {method:'POST', body:form});
     out.textContent = JSON.stringify(data, null, 2);
   } catch (e) {
-    out.textContent = 'تعذر إكمال التحليل: ' + e.message;
+    out.textContent = 'تعذر إكمال المعاينة: ' + e.message;
+  }
+};
+$('#officeSubmitCase').onclick = async () => {
+  const files = Array.from($('#agentFile').files || []);
+  const caseText = $('#agentCaseText').value.trim();
+  if (!files.length && !caseText) return msg('اختر ملفات القضية أو أدخل نصها', 'err');
+  if (files.length > 10 || files.some(file => file.size > 25 * 1024 * 1024)) return msg('الحد الأقصى 10 ملفات، و25 ميغابايت لكل ملف', 'err');
+  if (!$('#officeConfirmSubmission').checked) return msg('أكد إيداع القضية قبل المتابعة', 'err');
+  const button = $('#officeSubmitCase'), status = $('#officeLiveStatus');
+  const form = new FormData();
+  files.forEach(file => form.append('files', file, file.name));
+  if (caseText) form.append('text', caseText);
+  const caseType = $('#officeCaseType').value;
+  if (caseType) form.append('declared_case_type', caseType);
+  const caseNumber = $('#officeCaseNumber').value.trim();
+  if (caseNumber) form.append('case_number', caseNumber);
+  const court = $('#officeCourtName').value.trim();
+  if (court) form.append('court_name', court);
+  form.append('generate_judgment', 'true');
+  form.append('persist_case', 'true');
+  button.disabled = true;
+  status.textContent = 'جارٍ الإيداع والمعالجة عبر مسار القضايا الفعلي. لا تغلق الصفحة أثناء الطلب.';
+  try {
+    const data = await api('/cases/intake', {method:'POST', body:form});
+    const caseId = data.case_id || (data.pipeline && data.pipeline.case && data.pipeline.case.id);
+    if (!caseId) {
+      status.textContent = 'اكتملت المعالجة الأولية لكن الخادم لم يُرجع معرّف قضية محفوظة. راجع حالة intake_auto_judgment واتصال قاعدة البيانات.\n' + JSON.stringify(data, null, 2);
+      return;
+    }
+    status.textContent = 'تم إنشاء سجل القضية: ' + caseId + '\nالحالة: ' + (data.status || 'غير محددة') +
+      '\nمسودة الحكم: ' + (data.judgment_id || 'لم تُنشأ') +
+      '\nالمراجعة البشرية المطلوبة: ' + ((data.needs_human_review || []).join('، ') || 'راجع التقرير') +
+      '\nتحذيرات: ' + ((data.warnings || []).join(' | ') || 'لا توجد') +
+      '\n\nالتفاصيل الكاملة:\n' + JSON.stringify(data, null, 2);
+    msg('أعاد الخادم معرّف القضية؛ راجع حالة المسودة والتحذيرات قبل الاعتماد.');
+    await loadMonitor();
+  } catch (e) {
+    status.textContent = 'فشل الإيداع أو المعالجة: ' + e.message;
+  } finally {
+    button.disabled = false;
   }
 };
 
