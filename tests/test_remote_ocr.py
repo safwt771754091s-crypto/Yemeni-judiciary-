@@ -65,6 +65,7 @@ def test_remote_ocr_failure_falls_back_to_gemini(monkeypatch):
     monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
     monkeypatch.setattr(settings, "ocr_service_token", "test-token")
     monkeypatch.setattr(settings, "gemini_api_key", "configured")
+    monkeypatch.setattr(settings, "ocr_cloud_fallback_enabled", True)
     monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: False)
     monkeypatch.setattr(
         document_extraction, "_remote_ocr_image",
@@ -86,6 +87,7 @@ def test_remote_ocr_and_gemini_fail_with_both_diagnostics(monkeypatch):
     monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
     monkeypatch.setattr(settings, "ocr_service_token", "test-token")
     monkeypatch.setattr(settings, "gemini_api_key", "configured")
+    monkeypatch.setattr(settings, "ocr_cloud_fallback_enabled", True)
     monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: False)
     monkeypatch.setattr(
         document_extraction, "_remote_ocr_image",
