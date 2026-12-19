@@ -6,6 +6,8 @@ import io
 import os
 
 import pytesseract
+from starlette.concurrency import run_in_threadpool
+
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from PIL import Image, UnidentifiedImageError
 
@@ -50,7 +52,11 @@ async def recognize(
     except UnidentifiedImageError:
         raise HTTPException(status_code=415, detail="Unsupported image format") from None
     try:
-        text = pytesseract.image_to_string(image, lang="ara+eng", config="--psm 6")
+        # Tesseract is a blocking native process; do not stall the OCR service's
+        # event loop while a court page is being recognized.
+        text = await run_in_threadpool(
+            pytesseract.image_to_string, image, lang="ara+eng", config="--psm 6"
+        )
     except Exception:
         raise HTTPException(status_code=503, detail="OCR processing failed") from None
     finally:
