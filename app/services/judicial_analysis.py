@@ -87,7 +87,6 @@ def build_judicial_analysis(
                     source_pages.append((document.filename, page_number, page_text))
         elif (document.text or "").strip():
             source_pages.append((document.filename, None, document.text or ""))
-    known_text = "\\n".join(text for _, _, text in source_pages)
     if not source_pages and combined_text.strip():
         source_pages.append(("النص المقدم", None, combined_text))
     for filename, page_number, page_text in source_pages:
