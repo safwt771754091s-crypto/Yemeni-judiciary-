@@ -5,6 +5,8 @@ the user as "the download does nothing".
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -127,8 +129,7 @@ def test_landing_page_shows_the_official_owner_and_contact_details():
 
 def test_intake_spinner_cleanup_uses_the_existing_element():
     """The intake finally block must not throw while clearing the loading state."""
-    client = TestClient(create_app())
-    html = client.get("/ui/intake.html").text
+    html = (Path(__file__).resolve().parents[1] / "app" / "static" / "intake.html").read_text(encoding="utf-8")
     assert 'id="spin"' in html
     assert '$("spinner")' not in html
     assert '$("spin").classList.remove("on")' in html
