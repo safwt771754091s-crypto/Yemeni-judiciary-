@@ -13,8 +13,9 @@ RUN apt-get update \
       fonts-noto-core \
  && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
+COPY requirements.txt requirements-optional.txt ./
+RUN pip install --upgrade pip \
+ && pip install -r requirements.txt -r requirements-optional.txt
 
 COPY app ./app
 COPY sql ./sql
