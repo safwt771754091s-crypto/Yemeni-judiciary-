@@ -280,8 +280,7 @@ async function login(){
     const r = await fetch("/api/v1/auth/login", {method:"POST",
       headers:{"Content-Type":"application/json"},
       body: JSON.stringify({username:u, password:p})});
-    const d = await r.json();
-    if(!r.ok) throw new Error(d?.error?.message || "فشل الدخول");
+    const d = await readApiJson(r, "تعذّر تسجيل الدخول");
     TOKEN = d.access_token;
     localStorage.setItem("lai_token", TOKEN);
     enterApp();
@@ -289,6 +288,29 @@ async function login(){
   finally{ $("loginBtn").disabled = false; }
 }
 function show(el, msg){ el.textContent = msg; el.classList.remove("hide"); }
+
+// Read API bodies once and report a useful message when a proxy/server returns
+// HTML or plain text (for example "Request Entity Too Large") instead of JSON.
+async function readApiJson(response, action){
+  const raw = await response.text();
+  let data;
+  try{
+    data = raw ? JSON.parse(raw) : {};
+  }catch(_){
+    if(response.status === 413){
+      throw new Error(action + ": حجم الملف أكبر مما يسمح به الخادم (HTTP 413). قلّل حجم الصورة أو استخدم PDF مضغوطاً.");
+    }
+    if(response.status === 408 || response.status === 504){
+      throw new Error(action + ": انتهت مهلة معالجة الطلب (HTTP " + response.status + "). جرّب ملفاً أصغر أو أعد المحاولة.");
+    }
+    const type = response.headers.get("content-type") || "غير محدد";
+    throw new Error(action + ": أعاد الخادم استجابة غير صالحة بصيغة JSON (HTTP " + response.status + "، النوع: " + type + "). لم يُعتمد استخراج المستند.");
+  }
+  if(!response.ok){
+    throw new Error(data?.error?.message || data?.detail || (action + " — خطأ HTTP " + response.status));
+  }
+  return data;
+}
 function logout(){
   TOKEN=""; localStorage.removeItem("lai_token");
   fetch("/api/v1/auth/logout", {method:"POST"});
@@ -303,7 +325,7 @@ function enterApp(){
 async function loadOcr(){
   try{
     const r = await fetch("/api/v1/cases/lexicon", {headers: auth()});
-    const d = await r.json();
+    const d = await readApiJson(r, "تعذّر فحص محرّك OCR");
     const ocr = d.ocr || {};
     if(!ocr.available){
       show($("ocrWarn"), "تنبيه: محرّك التعرّف الضوئي (OCR) غير متاح على الخادم — لن تُقرأ الملفات الممسوحة ضوئياً. يمكنك لصق نص القضية في الحقل النصي.");
@@ -385,8 +407,7 @@ async function run(withJudgment){
   $("go").disabled = $("goNoJudge").disabled = true;
   try{
     const r = await fetch("/api/v1/cases/intake", {method:"POST", headers: auth(), body: fd});
-    const d = await r.json();
-    if(!r.ok) throw new Error(d?.error?.message || ("خطأ " + r.status));
+    const d = await readApiJson(r, "تعذّر استخراج المستند وتحليل القضية");
     render(d);
     $("results").classList.remove("hide");
     document.querySelector('.tabs button[data-tab="tab-class"]').click();
