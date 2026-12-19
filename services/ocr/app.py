@@ -5,9 +5,10 @@ import hmac
 import io
 import os
 
+import pytesseract
+
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from PIL import Image, UnidentifiedImageError
-import pytesseract
 from starlette.concurrency import run_in_threadpool
 
 app = FastAPI(title="Judiciary Arabic OCR", docs_url=None, redoc_url=None)
