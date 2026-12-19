@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import uuid
 from typing import Annotated, Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 
 from app.api.deps import (
     CaseRepoDep,
@@ -36,6 +37,7 @@ from app.schemas.case import (
     EvidenceItem,
 )
 from app.schemas.judgment import JudgmentDraft, JudgmentResponse, JudgmentStatus
+from app.services.object_storage import ObjectStorageNotConfigured, object_storage
 
 router = APIRouter(prefix="/cases", tags=["cases"])
 logger = get_logger(__name__)
@@ -217,6 +219,35 @@ async def add_evidence(
         str(case_id), [item.model_dump(mode="json") for item in items]
     )
     return {"case_id": str(case_id), "added": len(stored)}
+
+
+@router.get("/{case_id}/evidence/{evidence_id}/file", summary="تنزيل أصل مرفق القضية")
+async def download_case_evidence(
+    case_id: uuid.UUID, evidence_id: uuid.UUID,
+    repository: CaseRepoDep, user: CasesReadDep,
+) -> Response:
+    scope = _scope(user)
+    case = await repository.get_case(str(case_id), scope=scope)
+    if not case:
+        raise NotFoundError("القضية غير موجودة")
+    items = await repository.list_evidence(str(case_id), scope=scope)
+    evidence = next((item for item in items if str(item.get("id")) == str(evidence_id)), None)
+    if evidence is None:
+        raise NotFoundError("المرفق غير موجود")
+    storage_meta = (evidence.get("metadata") or {}).get("durable_storage") or {}
+    key = storage_meta.get("key")
+    if not key or storage_meta.get("provider") != "neon_object_storage":
+        raise NotFoundError("لا يوجد أصل محفوظ لهذا المرفق")
+    try:
+        content = await object_storage.get_case_file(key=str(key))
+    except ObjectStorageNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise NotFoundError("الملف الأصلي غير موجود في مخزن الملفات") from exc
+    filename = str(evidence.get("title") or "case-attachment").replace(chr(13), " ").replace(chr(10), " ")
+    media_type = str(evidence.get("mime_type") or "application/octet-stream")
+    disposition = "attachment; filename*=UTF-8" + q + q + quote(filename)
+    return Response(content=content, media_type=media_type, headers={"Content-Disposition": disposition})
 
 
 @router.post(
