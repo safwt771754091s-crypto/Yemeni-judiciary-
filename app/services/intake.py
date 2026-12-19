@@ -382,6 +382,7 @@ async def run_intake_pipeline(
     combined_text: str,
     started: float,
     scope: CaseScope | None = None,
+    persist_case: bool = False,
 ) -> IntakeResponse:
     """Run the full RAG pipeline over a structured case and package the result."""
     from app.services.pipeline import case_pipeline
@@ -391,14 +392,21 @@ async def run_intake_pipeline(
     judgment_id: uuid.UUID | None = None
     case_id: uuid.UUID | None = None
 
-    if submission.generate_judgment and settings.intake_auto_judgment:
+    # Persisting a case file is independent from automatically drafting a
+    # judgment. persist_case lets the office save and review a case even
+    # when automatic judgment generation is disabled by request or policy.
+    generate_judgment = submission.generate_judgment and settings.intake_auto_judgment
+    if persist_case or generate_judgment:
+        if submission.generate_judgment and not settings.intake_auto_judgment:
+            warnings.append(
+                "حُفظ ملف القضية دون إنشاء مسودة لأن إعداد التوليد الآلي للأحكام معطّل."
+            )
+        if submission.generate_judgment != generate_judgment:
+            submission = submission.model_copy(update={"generate_judgment": generate_judgment})
         pipeline = await case_pipeline.submit(submission, scope=scope)
         case_id = pipeline.case.id
         judgment_id = pipeline.judgment_id
         warnings.extend(pipeline.warnings)
-        # The pipeline reports the case status it persisted, which already
-        # accounts for an offline draft; trusting judgment_id alone would call a
-        # template "ready".
         status = pipeline.case.status if judgment_id else "structured"
     if details.claims and not details.defences:
         warnings.append(
