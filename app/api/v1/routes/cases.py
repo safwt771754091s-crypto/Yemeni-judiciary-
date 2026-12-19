@@ -244,9 +244,10 @@ async def download_case_evidence(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise NotFoundError("الملف الأصلي غير موجود في مخزن الملفات") from exc
-    filename = str(evidence.get("title") or "case-attachment").replace(chr(13), " ").replace(chr(10), " ")
+    filename = str(evidence.get("title") or "case-attachment")
+    filename = "".join(" " if ord(char) < 32 or ord(char) == 127 else char for char in filename)
     media_type = str(evidence.get("mime_type") or "application/octet-stream")
-    disposition = "attachment; filename*=UTF-8" + q + q + quote(filename)
+    disposition = "attachment; filename*=UTF-8''" + quote(filename, safe="")
     return Response(content=content, media_type=media_type, headers={"Content-Disposition": disposition})
 
 
