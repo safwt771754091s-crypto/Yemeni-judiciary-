@@ -315,6 +315,73 @@ async def test_assistant_grounds_answer_and_keeps_conversation(
     assert roles.count("assistant") == 2
 
 
+async def test_assistant_rejects_case_outside_users_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.errors import NotFoundError
+    from app.db.repositories import case_repository
+
+    calls: list[dict] = []
+
+    async def _hidden_case(case_id: str, *, scope):
+        calls.append({"case_id": case_id, "scope": scope})
+        return None
+
+    monkeypatch.setattr(case_repository, "get_case", _hidden_case)
+
+    with pytest.raises(NotFoundError, match="القضية غير موجودة"):
+        await assistant_service.ask(
+            user={
+                "id": str(uuid.uuid4()),
+                "username": "assistant_case_scope",
+                "role": Role.LAWYER,
+            },
+            question="ما الوضع القانوني للقضية؟",
+            case_id=str(uuid.uuid4()),
+        )
+
+    assert len(calls) == 1
+    assert calls[0]["scope"] is not None
+
+
+async def test_assistant_conversation_is_private_between_users(
+    client: httpx.AsyncClient, seeded_store
+) -> None:
+    owner_token = await _make_token(client, "assistant_owner", Role.LAWYER)
+    other_token = await _make_token(client, "assistant_other", Role.LAWYER)
+
+    created = await client.post(
+        "/api/v1/assistant/ask",
+        headers=_auth(owner_token),
+        json={"question": "ما حكم الالتزام التعاقدي؟"},
+    )
+    assert created.status_code == 200, created.text
+    conversation_id = created.json()["conversation_id"]
+
+    foreign_detail = await client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=_auth(other_token),
+    )
+    assert foreign_detail.status_code == 404
+
+    foreign_follow_up = await client.post(
+        "/api/v1/assistant/ask",
+        headers=_auth(other_token),
+        json={
+            "question": "اعرض سياق المحادثة السابقة",
+            "conversation_id": conversation_id,
+        },
+    )
+    assert foreign_follow_up.status_code == 404
+
+    owner_detail = await client.get(
+        f"/api/v1/assistant/conversations/{conversation_id}",
+        headers=_auth(owner_token),
+    )
+    assert owner_detail.status_code == 200
+    assert len(owner_detail.json()["messages"]) == 2
+
+
 # --------------------------------------------------------------------------- #
 # Admin monitoring
 # --------------------------------------------------------------------------- #
