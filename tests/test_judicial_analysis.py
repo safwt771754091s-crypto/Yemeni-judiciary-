@@ -87,3 +87,31 @@ def test_analysis_reports_missing_parties_and_claims_as_gaps():
     assert "طلبات الدعوى غير واضحة" in titles
     assert "وقائع الدعوى غير مستخرجة" in titles
     assert "رقم القضية غير محدد" in titles
+
+
+def test_jurisdiction_screening_does_not_invent_a_lack_of_jurisdiction():
+    text = "تنعقد ولاية اختصاص المحكمة الابتدائية بنظر الدعوى."
+    details = case_details_extractor.extract(text)
+    classification = intake_service.classify(text, details=details)
+    document = SimpleNamespace(
+        filename="اختصاص.txt",
+        text=text,
+        page_count=1,
+        used_ocr=False,
+        text_quality="high",
+        pages=[SimpleNamespace(page_number=1, text=text, method="native")],
+    )
+
+    report = build_judicial_analysis(
+        combined_text=text,
+        documents=[document],
+        details=details,
+        classification=classification,
+    )
+
+    finding = next(
+        item for item in report.findings
+        if item.title == "مؤشر يستحق المراجعة: الاختصاص"
+    )
+    assert "اختصاص المحكمة" in finding.description
+    assert "عدم اختصاص" not in finding.description
