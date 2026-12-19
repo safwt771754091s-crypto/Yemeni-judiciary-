@@ -322,8 +322,9 @@ class IntakeService:
         """
         items: list[EvidenceItem] = []
         for document in documents:
-            if document.error or not (document.text or document.text_preview):
-                continue
+            # Keep the original filing in the case evidence register even when
+            # OCR failed. The source scan remains reviewable and can be re-read
+            # later; an empty extracted_text must never erase the attachment.
             items.append(
                 EvidenceItem(
                     submitted_by=submitted_by,
