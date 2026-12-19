@@ -385,8 +385,19 @@ async function run(withJudgment){
   $("go").disabled = $("goNoJudge").disabled = true;
   try{
     const r = await fetch("/api/v1/cases/intake", {method:"POST", headers: auth(), body: fd});
-    const d = await r.json();
-    if(!r.ok) throw new Error(d?.error?.message || ("خطأ " + r.status));
+    const raw = await r.text();
+    let d = {};
+    try { d = raw ? JSON.parse(raw) : {}; } catch { /* proxies may return HTML/plain-text errors */ }
+    if(!r.ok){
+      const message = d?.error?.message || d?.detail ||
+        (r.status === 413
+          ? "رفض الخادم حجم الملفات المرسلة. قسّم المستند إلى ملفات أصغر ثم أعد المحاولة."
+          : "تعذرت المعالجة على الخادم (HTTP " + r.status + "). أعد المحاولة أو راجع سجل الخادم.");
+      throw new Error(message);
+    }
+    if(!d || typeof d !== "object" || !d.classification || !d.details){
+      throw new Error("استجابة الخادم غير مكتملة؛ لم تُعتمد أي نتيجة.");
+    }
     render(d);
     $("results").classList.remove("hide");
     document.querySelector('.tabs button[data-tab="tab-class"]').click();
