@@ -383,16 +383,27 @@ async function run(withJudgment){
 
   $("spin").classList.add("on");
   $("go").disabled = $("goNoJudge").disabled = true;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 180000);
   try{
-    const r = await fetch("/api/v1/cases/intake", {method:"POST", headers: auth(), body: fd});
+    const r = await fetch("/api/v1/cases/intake", {
+      method:"POST", headers: auth(), body: fd, signal: controller.signal
+    });
     const d = await r.json();
     if(!r.ok) throw new Error(d?.error?.message || ("خطأ " + r.status));
     render(d);
     $("results").classList.remove("hide");
     document.querySelector('.tabs button[data-tab="tab-class"]').click();
     $("results").scrollIntoView({behavior:"smooth"});
-  }catch(e){ show($("err"), e.message); }
-  finally{ $("spinner").classList.remove("on"); $("spin").classList.remove("on"); $("go").disabled = $("goNoJudge").disabled = false; }
+  }catch(e){
+    show($("err"), e.name === "AbortError"
+      ? "انتهت مهلة المعالجة بعد 3 دقائق دون استجابة من الخادم. لم تُعتمد أي نتيجة؛ راجع سجل الخادم أو جرّب ملفاً أصغر."
+      : (e.message || "تعذّر إكمال طلب معالجة القضية."));
+  }finally{
+    window.clearTimeout(timeoutId);
+    $("spin").classList.remove("on");
+    $("go").disabled = $("goNoJudge").disabled = false;
+  }
 }
 
 /* ---------- render ---------- */
