@@ -392,7 +392,7 @@ async function run(withJudgment){
     document.querySelector('.tabs button[data-tab="tab-class"]').click();
     $("results").scrollIntoView({behavior:"smooth"});
   }catch(e){ show($("err"), e.message); }
-  finally{ $("spinner").classList.remove("on"); $("spin").classList.remove("on"); $("go").disabled = $("goNoJudge").disabled = false; }
+  finally{ $("spin").classList.remove("on"); $("go").disabled = $("goNoJudge").disabled = false; }
 }
 
 /* ---------- render ---------- */
