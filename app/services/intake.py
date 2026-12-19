@@ -33,6 +33,7 @@ Two properties matter more than anything else here:
 """
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from typing import Any
@@ -392,14 +393,38 @@ async def run_intake_pipeline(
     case_id: uuid.UUID | None = None
 
     if submission.generate_judgment and settings.intake_auto_judgment:
-        pipeline = await case_pipeline.submit(submission, scope=scope)
-        case_id = pipeline.case.id
-        judgment_id = pipeline.judgment_id
-        warnings.extend(pipeline.warnings)
-        # The pipeline reports the case status it persisted, which already
-        # accounts for an offline draft; trusting judgment_id alone would call a
-        # template "ready".
-        status = pipeline.case.status if judgment_id else "structured"
+        # Intake is served by a bounded Vercel request. OCR and deterministic
+        # extraction have already produced a useful case record; a slow RAG/LLM
+        # call must not hold the entire request until the platform's 300s hard
+        # timeout or discard that record. Keep this deadline below the hosting
+        # ceiling and return the structured analysis when the model is busy.
+        try:
+            pipeline = await asyncio.wait_for(
+                case_pipeline.submit(submission, scope=scope),
+                timeout=90.0,
+            )
+        except TimeoutError:
+            warnings.append(
+                "اكتمل استخراج المستندات وتفصيل الدعوى وتصنيفها، لكن تجاوز "
+                "توليد مسودة الحكم مهلة المعالجة المحددة (90 ثانية). "
+                "حُفظت نتيجة التفصيل الأولي؛ أعد محاولة توليد المسودة لاحقاً "
+                "بعد استقرار خدمة الذكاء الاصطناعي."
+            )
+        except Exception as exc:
+            logger.exception("judgment pipeline failed; preserving structured intake")
+            warnings.append(
+                "اكتمل التفصيل والتصنيف، لكن تعذّر إكمال مسودة الحكم بسبب "
+                f"خلل في مرحلة التحليل القانوني: {type(exc).__name__}. "
+                "لم تُعتمد مسودة حكم."
+            )
+        else:
+            case_id = pipeline.case.id
+            judgment_id = pipeline.judgment_id
+            warnings.extend(pipeline.warnings)
+            # The pipeline reports the case status it persisted, which already
+            # accounts for an offline draft; trusting judgment_id alone would call a
+            # template "ready".
+            status = pipeline.case.status if judgment_id else "structured"
     if details.claims and not details.defences:
         warnings.append(
             "لم تُستخرج ردود المدعى عليه من المستندات؛ أُدرجت الدعوى دون دفوع. "
