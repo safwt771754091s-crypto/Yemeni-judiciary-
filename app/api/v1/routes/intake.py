@@ -30,12 +30,12 @@ from app.schemas.intake import (
     IntakeResponse,
 )
 from app.services.document_extraction import SUPPORTED_SUFFIXES, ocr_status
-from app.services.object_storage import ObjectStorageNotConfigured, object_storage
 from app.services.intake import (
     describe_routing,
     intake_service,
     run_intake_pipeline,
 )
+from app.services.object_storage import object_storage
 
 router = APIRouter(prefix="/cases", tags=["intake"])
 logger = get_logger(__name__)
