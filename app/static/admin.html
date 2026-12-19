@@ -736,6 +736,7 @@ $('#officeSubmitCase').onclick = async () => {
   const court = $('#officeCourtName').value.trim();
   if (court) form.append('court_name', court);
   form.append('generate_judgment', 'true');
+  form.append('persist_case', 'true');
   button.disabled = true;
   status.textContent = 'جارٍ الإيداع والمعالجة عبر مسار القضايا الفعلي. لا تغلق الصفحة أثناء الطلب.';
   try {
