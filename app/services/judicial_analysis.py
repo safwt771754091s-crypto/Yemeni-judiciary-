@@ -117,7 +117,7 @@ def build_judicial_analysis(
             for category, terms in _ISSUE_TERMS:
                 matched = [term for term in terms if term in cleaned]
                 if matched:
-                    displayed_terms = ["عدم اختصاص"] if category == "الاختصاص" else matched
+                    displayed_terms = matched
                     findings.append(AnalysisFinding(
                         category="procedural_screening" if category != "الإثبات" else "evidence",
                         severity="info",
