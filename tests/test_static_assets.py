@@ -132,3 +132,5 @@ def test_intake_spinner_cleanup_uses_the_existing_element():
     assert 'id="spin"' in html
     assert '$("spinner")' not in html
     assert '$("spin").classList.remove("on")' in html
+    assert 'const raw = await r.text()' in html
+    assert 'r.status === 413' in html
