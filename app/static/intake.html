@@ -211,6 +211,7 @@
 
       <div class="tabs">
         <button class="on" data-tab="tab-class">التصنيف والتفصيل</button>
+        <button data-tab="tab-analysis">التحليل القانوني والفجوات</button>
         <button data-tab="tab-files">المستندات والأدلة</button>
         <button data-tab="tab-law">المواد المسترجعة</button>
         <button data-tab="tab-judg">مسودة الحكم</button>
@@ -229,6 +230,19 @@
           <div id="claims"></div>
           <h3 style="color:var(--gold2);font-size:15px;margin-top:16px">ردود المدعى عليه</h3>
           <div id="defences"></div>
+        </div>
+      </div>
+
+      <div id="tab-analysis" class="tabpane hide">
+        <div class="card">
+          <h2>التحليل الأولي للقضية والفجوات القانونية</h2>
+          <div id="analysisNotice" class="infobox"></div><div id="analysisSummary"></div>
+          <h3>الأطراف وممثلوهم</h3><div id="analysisParties" class="kvs"></div>
+          <h3>الوقائع والتسلسل الزمني</h3><div id="analysisFacts"></div><div id="analysisTimeline"></div>
+          <h3>مؤشرات تحتاج فحصاً قانونياً</h3><div id="analysisFindings"></div>
+          <h3>الأدلة التي أمكن فحص نصوصها</h3><div id="analysisEvidence"></div>
+          <h3>المواد القانونية المذكورة في الأوراق</h3><div id="analysisArticles"></div>
+          <h3>أسئلة ومعلومات لم تُحسم</h3><div id="analysisQuestions"></div>
         </div>
       </div>
 
@@ -385,14 +399,27 @@ async function run(withJudgment){
   $("go").disabled = $("goNoJudge").disabled = true;
   try{
     const r = await fetch("/api/v1/cases/intake", {method:"POST", headers: auth(), body: fd});
-    const d = await r.json();
-    if(!r.ok) throw new Error(d?.error?.message || ("خطأ " + r.status));
+    const responseText = await r.text();
+    let d = null;
+    try {
+      d = responseText ? JSON.parse(responseText) : {};
+    } catch (_) {
+      const plain = responseText.trim().slice(0, 300);
+      if (r.status === 413 || /request entity too large|payload too large/i.test(plain)) {
+        throw new Error("رفضت بوابة الاستضافة حجم الملف قبل وصوله إلى منصة القضاء (HTTP 413). لم يبدأ تحليل القضية. يلزم تفعيل الرفع المباشر إلى التخزين بدلاً من تمرير الملف عبر طلب الواجهة.");
+      }
+      throw new Error("أعاد الخادم رداً غير صالح بصيغة JSON (HTTP " + r.status + "): " + (plain || "رد فارغ"));
+    }
+    if(!r.ok) throw new Error(d?.error?.message || d?.detail || d?.message || ("خطأ " + r.status));
     render(d);
     $("results").classList.remove("hide");
     document.querySelector('.tabs button[data-tab="tab-class"]').click();
     $("results").scrollIntoView({behavior:"smooth"});
   }catch(e){ show($("err"), e.message); }
-  finally{ $("spinner").classList.remove("on"); $("spin").classList.remove("on"); $("go").disabled = $("goNoJudge").disabled = false; }
+  finally{
+    $("spin").classList.remove("on");
+    $("go").disabled = $("goNoJudge").disabled = false;
+  }
 }
 
 /* ---------- render ---------- */
@@ -444,6 +471,9 @@ function render(d){
       inj.map(x=>`<li><code>${esc(x)}</code></li>`).join("") + "</ul>";
     $("injBox").classList.remove("hide");
   } else { $("injBox").classList.add("hide"); }
+
+  // Render the source-grounded analysis before showing other results.
+  renderJudicialAnalysis(d.judicial_analysis);
 
   // classification detail
   $("classInfo").innerHTML = `
@@ -538,6 +568,27 @@ function render(d){
   }
 }
 
+function renderJudicialAnalysis(a){
+  const ids = ["analysisNotice","analysisSummary","analysisParties","analysisFacts","analysisTimeline","analysisFindings","analysisEvidence","analysisArticles","analysisQuestions"];
+  if(!a){ $("analysisNotice").textContent = "لم يصل تقرير التحليل من الخادم في هذه الاستجابة."; ids.slice(1).forEach(id => { $(id).innerHTML = ""; }); return; }
+  $("analysisNotice").textContent = a.requires_human_review
+    ? "يتطلب هذا التقرير مراجعة القاضي. المؤشرات الآلية ليست إثباتاً لوقوع عيب قانوني، ولا تصدر حكماً نهائياً."
+    : "تحليل أولي للمحتوى المتاح؛ يلزم التحقق من الوقائع والمصادر قبل الاعتماد.";
+  $("analysisSummary").textContent = a.summary || "لا توجد خلاصة.";
+  const labels = [["المدعي","plaintiff"],["المدعى عليه","defendant"],["وكيل المدعي","plaintiff_representative"],["وكيل المدعى عليه","defendant_representative"]];
+  $("analysisParties").innerHTML = labels.map(([label,key]) => `<div class="k">${label}</div><div class="v">${esc(a.parties?.[key] || "غير مستخرج")}</div>`).join("");
+  $("analysisFacts").textContent = a.facts_summary || "لم تُستخرج خلاصة وقائع موثوقة.";
+  const timeline = a.timeline || [];
+  $("analysisTimeline").innerHTML = timeline.length ? `<ol>${timeline.map(x => `<li><b>${esc(x.date_as_written)}</b> — ${esc(x.event_text)} <span class="muted">(${esc(x.source_ref)})</span></li>`).join("")}</ol>` : "<p class=muted>لم تُستخرج تواريخ واضحة.</p>";
+  const findings = a.findings || [];
+  $("analysisFindings").innerHTML = findings.length ? `<ul>${findings.map(x => `<li><b>${esc(x.title)}</b> <span class="pill warn">${esc(x.severity)}</span><div>${esc(x.description)}</div><div class="muted">المصدر: ${esc((x.source_refs||[]).join("، ") || "غير محدد")}</div></li>`).join("")}</ul>` : "<p class=muted>لا توجد مؤشرات مسجلة.</p>";
+  const evidence = a.evidence || [];
+  $("analysisEvidence").innerHTML = evidence.length ? `<table><thead><tr><th>المستند</th><th>الصفحات</th><th>OCR</th><th>الجودة</th><th>ملاحظة</th></tr></thead><tbody>${evidence.map(x => `<tr><td>${esc(x.title)}</td><td>${Number(x.page_count)||0}</td><td>${x.ocr_used?"نعم":"لا"}</td><td>${esc(x.text_quality)}</td><td>${esc(x.note)}</td></tr>`).join("")}</tbody></table>` : "<p class=muted>لا توجد مستندات مقروءة.</p>";
+  const articles = a.asserted_legal_articles || [];
+  $("analysisArticles").innerHTML = articles.length ? `<ul>${articles.map(x => `<li>المادة ${esc(x.article_as_written)} — ${esc(x.context)} <span class="pill warn">غير متحقق منها</span><div class="muted">${esc(x.source_ref)}</div></li>`).join("")}</ul>` : "<p class=muted>لم تُرصد مواد قانونية مذكورة.</p>";
+  const questions = a.unresolved_questions || [];
+  $("analysisQuestions").innerHTML = questions.length ? `<ul>${questions.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "<p class=muted>لا توجد أسئلة إضافية.</p>";
+}
 /* minimal markdown renderer for the judgment */
 function mdToHtml(md){
   const lines = md.split("\n"); let out = [], inList=false;

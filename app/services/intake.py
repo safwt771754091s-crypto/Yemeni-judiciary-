@@ -55,6 +55,7 @@ from app.schemas.intake import (
     CaseClassificationOut,
     CaseDetailsOut,
     ExtractedDocument,
+    ExtractedPageOut,
     IntakeResponse,
     JudicialRoutingOut,
 )
@@ -214,6 +215,8 @@ class IntakeService:
             gaps.append("اسم المدعى عليه (المدعى عليه)")
         if not details.subject_matter:
             gaps.append("موضوع الدعوى")
+        if not details.facts_summary:
+            gaps.append("وقائع الدعوى وتسلسلها")
         if not details.claims:
             gaps.append("طلبات المدعي (الطلبات)")
         if not details.case_number:
@@ -244,6 +247,7 @@ class IntakeService:
             evidence_type=guess_evidence_type(result.filename),
             text_preview=result.text[:500],
             text=result.text or None,
+            pages=[ExtractedPageOut(page_number=page.number, text=page.text, method=page.method) for page in result.pages],
             warnings=result.warnings,
             error=result.error,
         )
@@ -384,14 +388,40 @@ async def run_intake_pipeline(
     scope: CaseScope | None = None,
 ) -> IntakeResponse:
     """Run the full RAG pipeline over a structured case and package the result."""
+    from app.services.judicial_analysis import build_judicial_analysis
     from app.services.pipeline import case_pipeline
+
+    judicial_analysis = build_judicial_analysis(
+        combined_text=combined_text,
+        documents=documents,
+        details=details,
+        classification=classification,
+    )
 
     pipeline: CaseSubmissionResponse | None = None
     status = "structured"
     judgment_id: uuid.UUID | None = None
     case_id: uuid.UUID | None = None
 
-    if submission.generate_judgment and settings.intake_auto_judgment:
+    draft_blockers: list[str] = []
+    if not details.plaintiff_name:
+        draft_blockers.append("تحديد المدعي من مستند أصلي أو تصحيح بشري")
+    if not details.defendant_name:
+        draft_blockers.append("تحديد المدعى عليه من مستند أصلي أو تصحيح بشري")
+    if not details.claims:
+        draft_blockers.append("استخراج طلبات الدعوى أو إدخالها ومراجعتها بشرياً")
+    if not combined_text.strip():
+        draft_blockers.append("استخراج نص قابل للتحليل من مستندات القضية")
+
+    review_gaps = intake_service.assess_gaps(details, classification)
+    draft_blockers.extend(
+        gap for gap in review_gaps if gap not in draft_blockers
+    )
+
+    if submission.generate_judgment and settings.intake_auto_judgment and draft_blockers:
+        warnings.extend("توقفت المسودة حتى استكمال: " + item for item in draft_blockers)
+        status = CASE_STATUS_UNDER_REVIEW
+    elif submission.generate_judgment and settings.intake_auto_judgment:
         pipeline = await case_pipeline.submit(submission, scope=scope)
         case_id = pipeline.case.id
         judgment_id = pipeline.judgment_id
@@ -406,7 +436,7 @@ async def run_intake_pipeline(
             "يمكن إضافتها لاحقاً عبر POST /api/v1/cases/{id}/evidence أو بتعديل النص."
         )
 
-    needs_review = intake_service.assess_gaps(details, classification)
+    needs_review = review_gaps
     if needs_review:
         # A draft exists but rests on unconfirmed components. Reporting it as
         # "ready" told the judge the file was complete when the plaintiff's name
@@ -435,6 +465,7 @@ async def run_intake_pipeline(
         classification=intake_service.classification_out(classification),
         routing=JudicialRoutingOut.model_validate(routing.model_dump()),
         details=intake_service.details_out(details),
+        judicial_analysis=judicial_analysis,
         structured_case=submission.model_dump(mode="json"),
         evidence=submission.evidence,
         combined_text=combined_text[: settings.max_case_text_chars] or None,
