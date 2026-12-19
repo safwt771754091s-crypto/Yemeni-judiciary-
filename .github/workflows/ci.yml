@@ -59,9 +59,12 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Validate self-hosted compose overlay
+        # Compose validates required variable interpolation even though this
+        # step does not start containers. Supply a throwaway CI-only password;
+        # never use a production credential in CI.
         run: |
           touch .env
-          OCR_SERVICE_TOKEN=ci-test-token docker compose -f docker-compose.yml -f docker-compose.local-ai.yml config --quiet
+          POSTGRES_PASSWORD=ci-only-not-a-secret OCR_SERVICE_TOKEN=ci-test-token docker compose -f docker-compose.yml -f docker-compose.local-ai.yml config --quiet
 
       - name: Build image
         run: docker build -t legal-ai-platform:ci .
