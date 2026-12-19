@@ -184,6 +184,31 @@ class TestIntakeApi:
         assert body["pipeline"]["retrieved_articles"], "statutes must be retrieved"
         assert body["judgment_id"]
 
+    async def test_judgment_timeout_preserves_structured_intake(
+        self, client, seeded_store, monkeypatch
+    ):
+        """A slow model must not discard extraction and classification."""
+        import app.services.intake as intake_module
+
+        async def expire(awaitable, timeout):
+            awaitable.close()
+            raise TimeoutError
+
+        monkeypatch.setattr(intake_module.asyncio, "wait_for", expire)
+        headers = await _auth_headers(client)
+        r = await client.post(
+            "/api/v1/cases/intake",
+            headers=headers,
+            data={"text": FAMILY_FILING, "generate_judgment": "true"},
+        )
+        assert r.status_code == 201, r.text
+        body = r.json()
+        assert body["classification"]["case_type"] == "أسري"
+        assert body["details"]["plaintiff_name"] == "فاطمة علي"
+        assert body["pipeline"] is None
+        assert body["judgment_id"] is None
+        assert any("90 ثانية" in warning for warning in body["warnings"])
+
     async def test_intake_without_judgment_stops_after_structuring(self, client, seeded_store):
         headers = await _auth_headers(client)
         r = await client.post(
