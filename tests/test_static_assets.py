@@ -123,3 +123,12 @@ def test_landing_page_shows_the_official_owner_and_contact_details():
     assert "+967 783 482 882" in html, "the number must be readable as well as linked"
     assert 'id="contact"' in html, "the contact section must be addressable from the nav"
     assert 'href="#contact"' in html
+
+
+def test_intake_spinner_cleanup_uses_the_existing_element():
+    """The intake finally block must not throw while clearing the loading state."""
+    client = TestClient(create_app())
+    html = client.get("/ui/intake.html").text
+    assert 'id="spin"' in html
+    assert '$("spinner")' not in html
+    assert '$("spin").classList.remove("on")' in html
