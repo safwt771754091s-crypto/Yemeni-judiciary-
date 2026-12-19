@@ -42,7 +42,7 @@ def test_analysis_links_screening_flags_to_source_lines():
     assert any("دعوى.txt:صفحة 7:سطر" in ref for finding in report.findings for ref in finding.source_refs)
     assert report.asserted_legal_articles[0]["source_ref"].startswith("دعوى.txt:صفحة 7:سطر")
     assert any(
-        "عدم اختصاص" in finding.description and finding.source_refs
+        "عدم الاختصاص" in finding.description and finding.source_refs
         for finding in report.findings
     )
     assert report.asserted_legal_articles
