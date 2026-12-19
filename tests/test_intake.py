@@ -197,6 +197,34 @@ class TestIntakeApi:
         assert body["judgment_id"] is None
         assert body["status"] == "structured"
 
+    async def test_intake_persists_case_when_auto_judgment_is_disabled(
+        self, client, seeded_store, monkeypatch
+    ):
+        from app.core.config import settings
+
+        headers = await _auth_headers(client)
+        monkeypatch.setattr(settings, "intake_auto_judgment", False)
+        r = await client.post(
+            "/api/v1/cases/intake",
+            headers=headers,
+            data={
+                "text": FAMILY_FILING,
+                "generate_judgment": "true",
+                "persist_case": "true",
+            },
+        )
+        assert r.status_code == 201, r.text
+        body = r.json()
+        assert body["case_id"]
+        assert body["pipeline"] is not None
+        assert body["judgment_id"] is None
+        assert any("حُفظ ملف القضية دون إنشاء مسودة" in item for item in body["warnings"])
+        stored = await client.get(
+            f"/api/v1/cases/{body['case_id']}", headers=headers
+        )
+        assert stored.status_code == 200, stored.text
+        assert stored.json()["case_id"] == body["case_id"]
+
     async def test_intake_rejects_empty_request(self, client):
         headers = await _auth_headers(client)
         r = await client.post("/api/v1/cases/intake", headers=headers, data={})
