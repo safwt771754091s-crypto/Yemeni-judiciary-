@@ -14,6 +14,7 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile, status
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUserDep, N8NDep
 from app.core.case_access import build_scope
@@ -110,7 +111,13 @@ async def submit_intake(
             "لم يتم إرسال أي ملف أو نص. ارفع أوراق القضية أو أرسل حقل text."
         )
 
-    documents, doc_warnings = intake_service.read_documents(payloads)
+    # PDF rendering, DOCX parsing and OCR are synchronous/blocking operations.
+    # Keep them off the ASGI event loop so one large scan cannot stall unrelated
+    # requests handled by this worker. Durable background jobs are a separate
+    # deployment concern; this only protects request concurrency.
+    documents, doc_warnings = await run_in_threadpool(
+        intake_service.read_documents, payloads
+    )
     warnings.extend(doc_warnings)
 
     # 2. combine + structure ----------------------------------------------

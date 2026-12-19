@@ -110,3 +110,27 @@ async def test_disabled_ocr_is_not_blamed_on_the_scan(client, monkeypatch):
     message = response.json()["error"]["message"]
     assert "معطّل" in message
     assert "إعادة تصويرها" not in message
+
+
+async def test_intake_runs_blocking_extraction_in_threadpool(client, monkeypatch):
+    """Document parsing/OCR must not execute on the ASGI event-loop thread."""
+    import asyncio
+
+    called = False
+
+    async def tracked_threadpool(func, *args, **kwargs):
+        nonlocal called
+        called = True
+        return await asyncio.to_thread(func, *args, **kwargs)
+
+    monkeypatch.setattr(intake_route, "run_in_threadpool", tracked_threadpool)
+    response = await client.post(
+        "/api/v1/cases/intake",
+        headers=await _auth_headers(client),
+        data={
+            "text": "أقر المدعي بأنه سلّم المدعى عليه بضاعة ولم يستلم قيمتها حتى الآن.",
+            "generate_judgment": "false",
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert called
