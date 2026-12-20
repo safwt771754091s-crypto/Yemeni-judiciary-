@@ -126,6 +126,14 @@ class Settings(BaseSettings):
     # --- uploads ---
     max_upload_mb: int = 25
     upload_dir: str = "./var/uploads"
+    # Private Cloudflare R2 bucket dedicated to Yemeni Judiciary uploads.
+    # These names intentionally do not overlap legacy AWS_* variables.
+    judiciary_r2_access_key_id: str | None = None
+    judiciary_r2_secret_access_key: str | None = None
+    judiciary_r2_endpoint: str | None = None
+    judiciary_r2_bucket: str = "yemeni-judiciary-files"
+    judiciary_r2_region: str = "auto"
+    judiciary_r2_presign_ttl_seconds: int = 300
     max_upload_files: int = 10
     max_case_text_chars: int = 200_000
 
@@ -247,6 +255,9 @@ class Settings(BaseSettings):
     google_redirect_uri: str | None = None
 
     @field_validator(
+        "judiciary_r2_access_key_id",
+        "judiciary_r2_secret_access_key",
+        "judiciary_r2_endpoint",
         "llm_api_key",
         "gemini_api_key",
         "ocr_service_url",
