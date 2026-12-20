@@ -75,6 +75,13 @@ def upload_case_document(
     return {"key": key, "sha256": digest, "size": len(payload)}
 
 
+def delete_case_document(*, object_key: str) -> None:
+    """Best-effort cleanup for an object that failed to attach to its evidence row."""
+    if not object_key.startswith("cases/") or ".." in object_key.split("/"):
+        raise ValueError("Invalid judiciary object key")
+    _client().delete_object(Bucket=settings.judiciary_r2_bucket, Key=object_key)
+
+
 def create_case_document_download_url(
     *, object_key: str, filename: str, expires_seconds: int | None = None
 ) -> str:
