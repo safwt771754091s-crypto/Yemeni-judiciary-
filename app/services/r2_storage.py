@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
-from functools import lru_cache
 from urllib.parse import quote
 
 from app.core.config import settings
@@ -58,7 +57,7 @@ def upload_case_document(
         raise ValueError("Cannot store an empty case document")
     case_uuid = uuid.UUID(str(case_id))
     user_uuid = str(user_id)
-    safe_name = re.sub(r"[^\\w. -]", "_", filename).strip(" .")[:180] or "document"
+    safe_name = re.sub(r"[^\w. -]", "_", filename).strip(" .")[:180] or "document"
     digest = hashlib.sha256(payload).hexdigest()
     key = f"cases/{case_uuid}/evidence/{uuid.uuid4().hex}/{safe_name}"
     _client().put_object(
