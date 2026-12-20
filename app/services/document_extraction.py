@@ -360,7 +360,9 @@ def _remote_ocr_image(image: object) -> str:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=settings.ocr_service_timeout_seconds) as response:
+        # Bound an unresponsive optional OCR worker so first intake does not hang.
+        timeout = min(max(float(settings.ocr_service_timeout_seconds), 1.0), 12.0)
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"خدمة OCR الخاصة أعادت HTTP {exc.code}") from None
