@@ -36,7 +36,7 @@ from app.services.intake import (
     intake_service,
     run_intake_pipeline,
 )
-from app.services.r2_storage import r2_is_configured, upload_case_document
+from app.services.r2_storage import (delete_case_document, r2_is_configured, upload_case_document)
 
 router = APIRouter(prefix="/cases", tags=["intake"])
 logger = get_logger(__name__)
@@ -220,6 +220,7 @@ async def submit_intake(
                 if not candidates:
                     continue
                 data = candidates.pop(0)
+                object_key: str | None = None
                 try:
                     stored_object = await run_in_threadpool(
                         upload_case_document,
@@ -229,13 +230,21 @@ async def submit_intake(
                         content_type=row.get("mime_type"),
                         payload=data,
                     )
-                    await case_repository.update_evidence_storage(
+                    object_key = str(stored_object["key"])
+                    updated = await case_repository.update_evidence_storage(
                         str(row["id"]),
-                        document_ref=str(stored_object["key"]),
+                        document_ref=object_key,
                         sha256=str(stored_object["sha256"]),
                         file_size=int(stored_object["size"]),
                     )
-                except Exception as exc:
+                    if updated is None:
+                        raise RuntimeError("Evidence row disappeared before R2 reference update")
+                except Exception:
+                    if object_key:
+                        try:
+                            await run_in_threadpool(delete_case_document, object_key=object_key)
+                        except Exception:
+                            logger.exception("R2 orphan cleanup failed", extra={"object_key": object_key})
                     logger.exception(
                         "R2 evidence upload failed",
                         extra={"case_id": str(response.case_id), "evidence_id": str(row.get("id"))},
