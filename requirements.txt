@@ -44,3 +44,6 @@ llama-index-llms-openai==0.9.1
 openai==2.54.0
 anthropic==2.19.0
 tiktoken==0.14.0
+
+# Cloudflare R2 (S3-compatible private object storage)
+boto3>=1.35,<2
