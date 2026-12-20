@@ -18,7 +18,7 @@ tenacity==9.2.1
 # handles images and pytesseract drives the Tesseract OCR binary (installed
 # separately on hosts that use the local OCR fallback).
 # ---------------------------------------------------------------------------
-pymupdf==1.26.7
+pymupdf==2.2
 Pillow==13.0.0
 pytesseract==0.3.13
 python-docx==1.2.0
