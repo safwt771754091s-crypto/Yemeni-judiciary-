@@ -71,7 +71,6 @@ def upload_case_document(
             "uploaded-by": user_uuid[:128],
             "sha256": digest,
         },
-        ServerSideEncryption="AES256",
     )
     return {"key": key, "sha256": digest, "size": len(payload)}
 
