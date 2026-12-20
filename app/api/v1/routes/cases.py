@@ -36,6 +36,7 @@ from app.schemas.case import (
     EvidenceItem,
 )
 from app.schemas.judgment import JudgmentDraft, JudgmentResponse, JudgmentStatus
+from app.services.r2_storage import create_case_document_download_url, r2_is_configured
 
 router = APIRouter(prefix="/cases", tags=["cases"])
 logger = get_logger(__name__)
@@ -217,6 +218,46 @@ async def add_evidence(
         str(case_id), [item.model_dump(mode="json") for item in items]
     )
     return {"case_id": str(case_id), "added": len(stored)}
+
+
+@router.get(
+    "/{case_id}/evidence/{evidence_id}/download",
+    summary="تنزيل ملف دليل محفوظ في التخزين الخاص",
+)
+async def download_evidence(
+    case_id: uuid.UUID,
+    evidence_id: uuid.UUID,
+    repository: CaseRepoDep,
+    user: CasesReadDep,
+) -> dict:
+    """Authorize the case first, then issue a short-lived private R2 URL."""
+    scope = _scope(user)
+    case = await repository.get_case(str(case_id), scope=scope)
+    if not case:
+        raise NotFoundError("القضية غير موجودة")
+    records = await repository.list_evidence(str(case_id), scope=scope)
+    record = next((item for item in records if str(item.get("id")) == str(evidence_id)), None)
+    if not record:
+        raise NotFoundError("ملف الدليل غير موجود")
+    object_key = str(record.get("document_ref") or "")
+    if not object_key.startswith(f"cases/{case_id}/evidence/") or ".." in object_key.split("/"):
+        raise NotFoundError("النسخة الأصلية لهذا الدليل غير متاحة في التخزين الآمن")
+    if not r2_is_configured():
+        raise HTTPException(status_code=503, detail="تخزين الملفات غير مهيأ حالياً")
+    try:
+        url = create_case_document_download_url(
+            object_key=object_key,
+            filename=str(record.get("title") or "evidence"),
+        )
+    except Exception as exc:
+        logger.exception("R2 evidence download URL generation failed")
+        raise HTTPException(status_code=503, detail="تعذّر تجهيز رابط تنزيل الملف") from exc
+    return {
+        "case_id": str(case_id),
+        "evidence_id": str(evidence_id),
+        "download_url": url,
+        "expires_in": 300,
+    }
 
 
 @router.post(
