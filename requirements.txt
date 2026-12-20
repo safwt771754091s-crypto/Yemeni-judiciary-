@@ -20,7 +20,7 @@ pdfplumber==0.11.11
 # installed separately: apt-get install -y tesseract-ocr tesseract-ocr-ara).
 # The intake endpoint degrades gracefully when these are absent.
 # ---------------------------------------------------------------------------
-pymupdf==2.2
+pymupdf==1.26.7
 Pillow==13.0.0
 pytesseract==0.3.13
 python-docx==1.2.0
