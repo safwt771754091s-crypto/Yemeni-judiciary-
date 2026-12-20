@@ -17,12 +17,12 @@ from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile, st
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUserDep, N8NDep
-from app.db.repositories import case_repository
 from app.core.case_access import build_scope
 from app.core.config import settings
 from app.core.errors import ValidationError
 from app.core.legal_lexicon import CASE_TYPES, case_type_label
 from app.core.logging import get_logger
+from app.db.repositories import case_repository
 from app.schemas.intake import (
     CaseClassificationOut,
     CaseClassifyRequest,
@@ -36,7 +36,7 @@ from app.services.intake import (
     intake_service,
     run_intake_pipeline,
 )
-from app.services.r2_storage import (delete_case_document, r2_is_configured, upload_case_document)
+from app.services.r2_storage import delete_case_document, r2_is_configured, upload_case_document
 
 router = APIRouter(prefix="/cases", tags=["intake"])
 logger = get_logger(__name__)
