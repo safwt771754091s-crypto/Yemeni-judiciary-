@@ -30,7 +30,7 @@ python-docx==1.2.0
 # langchain-core remains for the optional prompt-template compatibility path.
 # ---------------------------------------------------------------------------
 langchain-core==1.9.5
-openai==2.54.0
+openai==3.72.0
 anthropic==2.22.0
 
 # Cloudflare R2 (S3-compatible private object storage)
