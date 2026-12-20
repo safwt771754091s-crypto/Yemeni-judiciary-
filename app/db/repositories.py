@@ -406,6 +406,33 @@ class CaseRepository:
                         }
                     )
 
+    async def update_evidence_storage(
+        self, evidence_id: str, *, document_ref: str, sha256: str, file_size: int
+    ) -> dict[str, Any] | None:
+        """Attach an uploaded private object to one already-persisted evidence row."""
+        if self.persistent:
+            row = await database.fetchrow(
+                """
+                update case_evidence
+                   set document_ref = $2, sha256 = $3, file_size = $4
+                 where id = $1
+                returning *
+                """,
+                uuid.UUID(evidence_id),
+                document_ref,
+                sha256,
+                file_size,
+            )
+            return dict(row) if row else None
+        for case_items in self._evidence.values():
+            for record in case_items:
+                if str(record.get("id")) == str(evidence_id):
+                    record.update(
+                        {"document_ref": document_ref, "sha256": sha256, "file_size": file_size}
+                    )
+                    return dict(record)
+        return None
+
     async def list_evidence(
         self, case_id: str, *, scope: CaseScope | None = None
     ) -> list[dict[str, Any]]:
