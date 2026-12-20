@@ -300,16 +300,10 @@ def _ocr_image(image: object) -> str:
         except Exception as exc:
             logger.warning("Tesseract OCR failed; trying secondary OCR: %s", exc)
 
-    if _remote_ocr_available() and not remote_attempted:
-        try:
-            text = _remote_ocr_image(image)
-            if text.strip():
-                return text
-            remote_error = RuntimeError("خدمة OCR الخاصة أعادت نصاً فارغاً")
-        except Exception as exc:
-            remote_error = exc
-            logger.warning("Private OCR failed; trying Gemini Vision fallback: %s", exc)
-
+    # Do not call the private worker as an automatic secondary fallback.
+    # On scanned multi-page PDFs, a cold/unavailable worker multiplied its
+    # timeout by the page count before Gemini Vision could be reached.
+    # It remains available when explicitly configured as the primary engine.
     if _gemini_available():
         try:
             return _gemini_ocr_image(image)
