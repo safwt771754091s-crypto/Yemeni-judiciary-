@@ -11,14 +11,12 @@ asyncpg==0.32.0
 numpy==2.5.5
 python-dotenv==1.2.4
 tenacity==9.2.1
-pdfplumber==0.11.11
 
 # ---------------------------------------------------------------------------
 # Document extraction & OCR (case intake)
 # PyMuPDF renders PDF pages to images and reads embedded text layers; Pillow
-# handles images and pytesseract drives the Tesseract OCR binary (which must be
-# installed separately: apt-get install -y tesseract-ocr tesseract-ocr-ara).
-# The intake endpoint degrades gracefully when these are absent.
+# handles images and pytesseract drives the Tesseract OCR binary (installed
+# separately on hosts that use the local OCR fallback).
 # ---------------------------------------------------------------------------
 pymupdf==1.26.7
 Pillow==13.0.0
@@ -26,24 +24,14 @@ pytesseract==0.3.13
 python-docx==1.2.0
 
 # ---------------------------------------------------------------------------
-# LLM / RAG stack (LangChain + LlamaIndex)
-# Install these for real OpenAI / Anthropic providers. The engine degrades
-# gracefully to a deterministic offline provider when they are absent.
-#
-# openai is capped below 3.x: llama-index-llms-openai requires openai<3, so a
-# 3.x bump is unresolvable until that package widens the range.
+# LLM providers
+# The application calls provider SDKs directly; unused framework adapters,
+# LlamaIndex integrations and tokenizer packages are not installed.
+# langchain-core remains for the optional prompt-template compatibility path.
 # ---------------------------------------------------------------------------
 langchain-core==1.9.5
-langchain-text-splitters==1.2.0
-langchain-openai==1.8.10
-langchain-anthropic==1.9.1
-llama-index-core==0.14.26
-llama-index-vector-stores-postgres==0.10.0
-llama-index-embeddings-openai==0.8.0
-llama-index-llms-openai==0.9.1
 openai==2.54.0
 anthropic==2.22.0
-tiktoken==0.14.0
 
 # Cloudflare R2 (S3-compatible private object storage)
 boto3>=1.35,<2
