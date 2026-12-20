@@ -17,6 +17,7 @@ from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile, st
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUserDep, N8NDep
+from app.db.repositories import case_repository
 from app.core.case_access import build_scope
 from app.core.config import settings
 from app.core.errors import ValidationError
@@ -35,6 +36,7 @@ from app.services.intake import (
     intake_service,
     run_intake_pipeline,
 )
+from app.services.r2_storage import r2_is_configured, upload_case_document
 
 router = APIRouter(prefix="/cases", tags=["intake"])
 logger = get_logger(__name__)
@@ -196,6 +198,56 @@ async def submit_intake(
         started=started,
         scope=build_scope(user),
     )
+
+    # Persist original uploads only after the pipeline has created a real case.
+    # Classification-only runs intentionally have no case_id and never create
+    # untracked R2 objects.
+    if response.case_id and payloads:
+        if not r2_is_configured():
+            response.warnings.append(
+                "تم تحليل الملفات، لكن تخزين النسخ الأصلية غير مفعّل؛ لم تُرفع الملفات إلى التخزين الدائم."
+            )
+        else:
+            stored_rows = await case_repository.list_evidence(
+                str(response.case_id), scope=build_scope(user)
+            )
+            available: dict[tuple[str, int], list[bytes]] = {}
+            for filename, data, _mime in payloads:
+                available.setdefault((filename, len(data)), []).append(data)
+            for row in stored_rows:
+                identity = (str(row.get("title") or ""), int(row.get("file_size") or 0))
+                candidates = available.get(identity) or []
+                if not candidates:
+                    continue
+                data = candidates.pop(0)
+                try:
+                    stored_object = await run_in_threadpool(
+                        upload_case_document,
+                        case_id=str(response.case_id),
+                        user_id=str(user.get("id") or user.get("username") or "authenticated-user"),
+                        filename=identity[0],
+                        content_type=row.get("mime_type"),
+                        payload=data,
+                    )
+                    await case_repository.update_evidence_storage(
+                        str(row["id"]),
+                        document_ref=str(stored_object["key"]),
+                        sha256=str(stored_object["sha256"]),
+                        file_size=int(stored_object["size"]),
+                    )
+                except Exception as exc:
+                    logger.exception(
+                        "R2 evidence upload failed",
+                        extra={"case_id": str(response.case_id), "evidence_id": str(row.get("id"))},
+                    )
+                    response.warnings.append(
+                        f"تعذّر حفظ النسخة الأصلية للدليل «{identity[0]}» في التخزين الآمن؛ بقي النص المستخرج محفوظاً. راجع إعدادات التخزين."
+                    )
+
+    elif payloads and not response.case_id:
+        response.warnings.append(
+            "اكتمل التفصيل/التصنيف، لكن لم تُنشأ قضية؛ لم تُحفظ الملفات الأصلية في التخزين الدائم."
+        )
 
     if response.judgment_id:
         await n8n.emit_judgment(
