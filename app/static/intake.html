@@ -373,54 +373,49 @@ async function run(withJudgment){
   if(!FILES.length && !$("text").value.trim()){
     show($("err"), "ارفع ملفاً واحداً على الأقل أو الصق نص القضية."); return;
   }
-  const fd = new FormData();
-  if(FILES.length > 10) { show($("err"), "الحد الأقصى 10 ملفات."); return; }
-  const uploadedKeys = [];
-  for(const f of FILES){
-    if(f.size > 25 * 1024 * 1024) throw new Error("الملف " + f.name + " يتجاوز 25 م.ب.");
-  }
-  for(const f of FILES){
-    const presignForm = new FormData();
-    presignForm.append("filename", f.name);
-    presignForm.append("content_type", f.type || "application/octet-stream");
-    presignForm.append("size", String(f.size));
-    const pr = await fetch("/api/v1/cases/uploads/presign", {method:"POST", headers:auth(), body:presignForm});
-    const pd = await pr.json().catch(()=>({}));
-    if(!pr.ok || !pd.url || !pd.key) throw new Error(pd.detail || "تعذر تجهيز رفع " + f.name);
-    const put = await fetch(pd.url, {method:"PUT", headers:{"Content-Type":pd.content_type}, body:f});
-    if(!put.ok) throw new Error("فشل رفع الملف إلى التخزين الآمن: " + f.name + " (HTTP " + put.status + ")");
-    uploadedKeys.push(pd.key);
-    fd.append("uploaded_file_keys", pd.key);
-  }
-  const t = $("text").value.trim(); if(t) fd.append("text", t);
-  if($("declared").value) fd.append("declared_case_type", $("declared").value);
-  if($("caseNumber").value.trim()) fd.append("case_number", $("caseNumber").value.trim());
-  if($("courtName").value.trim()) fd.append("court_name", $("courtName").value.trim());
-  fd.append("generate_judgment", withJudgment ? "true" : "false");
-
+  if(FILES.length > 10){ show($("err"), "الحد الأقصى 10 ملفات."); return; }
   $("spin").classList.add("on");
   $("go").disabled = $("goNoJudge").disabled = true;
   try{
-    const r = await fetch("/api/v1/cases/intake", {method:"POST", headers: auth(), body: fd});
+    const fd = new FormData();
+    for(const f of FILES){
+      if(f.size < 1 || f.size > 25 * 1024 * 1024) throw new Error("حجم الملف غير مسموح: " + f.name);
+      const presignForm = new FormData();
+      presignForm.append("filename", f.name);
+      presignForm.append("content_type", f.type || "application/octet-stream");
+      presignForm.append("size", String(f.size));
+      const pr = await fetch("/api/v1/cases/uploads/presign", {method:"POST", headers:auth(), body:presignForm});
+      const pd = await pr.json().catch(()=>({}));
+      if(!pr.ok || !pd.url || !pd.key) throw new Error(pd.detail || "تعذر تجهيز رفع " + f.name);
+      const put = await fetch(pd.url, {method:"PUT", headers:{"Content-Type":pd.content_type}, body:f});
+      if(!put.ok) throw new Error("فشل رفع الملف إلى التخزين الآمن: " + f.name + " (HTTP " + put.status + ")");
+      fd.append("uploaded_file_keys", pd.key);
+    }
+    const t = $("text").value.trim(); if(t) fd.append("text", t);
+    if($("declared").value) fd.append("declared_case_type", $("declared").value);
+    if($("caseNumber").value.trim()) fd.append("case_number", $("caseNumber").value.trim());
+    if($("courtName").value.trim()) fd.append("court_name", $("courtName").value.trim());
+    fd.append("generate_judgment", withJudgment ? "true" : "false");
+    const r = await fetch("/api/v1/cases/intake", {method:"POST", headers:auth(), body:fd});
     const raw = await r.text();
     let d = {};
-    try { d = raw ? JSON.parse(raw) : {}; } catch { /* proxies may return HTML/plain-text errors */ }
+    try { d = raw ? JSON.parse(raw) : {}; } catch { /* proxy error response */ }
     if(!r.ok){
       const message = d?.error?.message || d?.detail ||
-        (r.status === 413
-          ? "رفض الخادم حجم الملفات المرسلة. قسّم المستند إلى ملفات أصغر ثم أعد المحاولة."
-          : "تعذرت المعالجة على الخادم (HTTP " + r.status + "). أعد المحاولة أو راجع سجل الخادم.");
+        (r.status === 413 ? "رفض الخادم حجم الطلب." : "تعذرت المعالجة على الخادم (HTTP " + r.status + ").");
       throw new Error(message);
     }
-    if(!d || typeof d !== "object" || !d.classification || !d.details){
+    if(!d || typeof d !== "object" || !d.classification || !d.details)
       throw new Error("استجابة الخادم غير مكتملة؛ لم تُعتمد أي نتيجة.");
-    }
     render(d);
     $("results").classList.remove("hide");
     document.querySelector('.tabs button[data-tab="tab-class"]').click();
     $("results").scrollIntoView({behavior:"smooth"});
-  }catch(e){ show($("err"), e.message); }
-  finally{ $("spin").classList.remove("on"); $("go").disabled = $("goNoJudge").disabled = false; }
+  }catch(e){ show($("err"), e.message || "حدث خطأ أثناء استقبال الملفات."); }
+  finally{
+    $("spin").classList.remove("on");
+    $("go").disabled = $("goNoJudge").disabled = false;
+  }
 }
 
 /* ---------- render ---------- */

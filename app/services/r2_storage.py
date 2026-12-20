@@ -115,7 +115,7 @@ def create_intake_upload(*, user_id: str, filename: str, content_type: str, size
     """Issue a short-lived, user-scoped PUT URL for a private staging object."""
     if size < 1 or size > settings.max_upload_mb * 1024 * 1024:
         raise ValueError("Invalid upload size")
-    safe_name = re.sub(r"[^\\w. -]", "_", filename).strip(" .")[:180] or "document"
+    safe_name = re.sub(r"[^\w. -]", "_", filename).strip(" .")[:180] or "document"
     owner = re.sub(r"[^a-zA-Z0-9_-]", "_", str(user_id))[:100]
     key = f"intake/{owner}/{uuid.uuid4().hex}/{safe_name}"
     mime = (content_type or "application/octet-stream")[:160]
