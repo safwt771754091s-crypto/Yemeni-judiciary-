@@ -374,7 +374,24 @@ async function run(withJudgment){
     show($("err"), "ارفع ملفاً واحداً على الأقل أو الصق نص القضية."); return;
   }
   const fd = new FormData();
-  FILES.forEach(f => fd.append("files", f));
+  if(FILES.length > 10) { show($("err"), "الحد الأقصى 10 ملفات."); return; }
+  const uploadedKeys = [];
+  for(const f of FILES){
+    if(f.size > 25 * 1024 * 1024) throw new Error("الملف " + f.name + " يتجاوز 25 م.ب.");
+  }
+  for(const f of FILES){
+    const presignForm = new FormData();
+    presignForm.append("filename", f.name);
+    presignForm.append("content_type", f.type || "application/octet-stream");
+    presignForm.append("size", String(f.size));
+    const pr = await fetch("/api/v1/cases/uploads/presign", {method:"POST", headers:auth(), body:presignForm});
+    const pd = await pr.json().catch(()=>({}));
+    if(!pr.ok || !pd.url || !pd.key) throw new Error(pd.detail || "تعذر تجهيز رفع " + f.name);
+    const put = await fetch(pd.url, {method:"PUT", headers:{"Content-Type":pd.content_type}, body:f});
+    if(!put.ok) throw new Error("فشل رفع الملف إلى التخزين الآمن: " + f.name + " (HTTP " + put.status + ")");
+    uploadedKeys.push(pd.key);
+    fd.append("uploaded_file_keys", pd.key);
+  }
   const t = $("text").value.trim(); if(t) fd.append("text", t);
   if($("declared").value) fd.append("declared_case_type", $("declared").value);
   if($("caseNumber").value.trim()) fd.append("case_number", $("caseNumber").value.trim());

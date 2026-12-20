@@ -36,10 +36,36 @@ from app.services.intake import (
     intake_service,
     run_intake_pipeline,
 )
-from app.services.r2_storage import delete_case_document, r2_is_configured, upload_case_document
+from app.services.r2_storage import (create_intake_upload, delete_case_document, delete_intake_upload, r2_is_configured, read_intake_upload, upload_case_document)
 
 router = APIRouter(prefix="/cases", tags=["intake"])
 logger = get_logger(__name__)
+
+
+
+@router.post("/uploads/presign", summary="إنشاء رابط رفع مباشر وآمن إلى R2")
+async def presign_intake_upload(
+    user: CurrentUserDep,
+    filename: Annotated[str, Form()],
+    content_type: Annotated[str, Form()] = "application/octet-stream",
+    size: Annotated[int, Form(ge=1)] = 1,
+) -> dict[str, Any]:
+    if not r2_is_configured():
+        raise HTTPException(status_code=503, detail="التخزين الآمن R2 غير مهيأ")
+    suffix = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if suffix not in SUPPORTED_SUFFIXES:
+        raise HTTPException(status_code=415, detail="صيغة الملف غير مدعومة")
+    if size > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(status_code=413, detail=f"الحد الأقصى للملف {settings.max_upload_mb} م.ب")
+    try:
+        return await run_in_threadpool(
+            create_intake_upload,
+            user_id=str(user.get("id") or user.get("username") or "authenticated-user"),
+            filename=filename, content_type=content_type, size=size,
+        )
+    except Exception as exc:
+        logger.exception("R2 presigned intake URL creation failed")
+        raise HTTPException(status_code=503, detail="تعذر تجهيز التخزين لاستقبال الملف") from exc
 
 
 @router.post(
@@ -61,6 +87,7 @@ async def submit_intake(
     user: CurrentUserDep,
     n8n: N8NDep,
     files: Annotated[list[UploadFile] | None, File(description="أوراق القضية")] = None,
+    uploaded_file_keys: Annotated[list[str] | None, Form()] = None,
     text: Annotated[str | None, Form(description="نص القضية (اختياري، يُضاف للملفات)")] = None,
     declared_case_type: Annotated[
         str | None, Form(description="النوع المصرَّح به؛ يُعالج كقرينة لا كحكم")
@@ -108,6 +135,26 @@ async def submit_intake(
         raise ValidationError(
             f"إجمالي حجم الملفات تجاوز الحد المسموح ({settings.max_upload_mb * settings.max_upload_files} م.ب)"
         )
+    # Direct-to-R2 uploads bypass the Vercel multipart body limit. Keys are
+    # strictly scoped to the authenticated uploader before any object is read.
+    if uploaded_file_keys:
+        if len(uploaded_file_keys) > settings.max_upload_files:
+            raise ValidationError("عدد الملفات تجاوز الحد المسموح")
+        if not r2_is_configured():
+            raise ValidationError("التخزين الآمن غير متاح لاستلام الملفات")
+        owner_id = str(user.get("id") or user.get("username") or "authenticated-user")
+        for object_key in uploaded_file_keys:
+            try:
+                filename, data, mime = await run_in_threadpool(
+                    read_intake_upload, object_key=object_key, user_id=owner_id
+                )
+            except Exception as exc:
+                logger.exception("R2 intake object verification/read failed")
+                raise ValidationError("تعذر التحقق من أحد الملفات المرفوعة إلى التخزين الآمن") from exc
+            total_bytes += len(data)
+            if total_bytes > limit * settings.max_upload_files:
+                raise ValidationError("إجمالي حجم الملفات تجاوز الحد المسموح")
+            payloads.append((filename, data, mime))
     if not payloads and not (text and text.strip()):
         raise ValidationError(
             "لم يتم إرسال أي ملف أو نص. ارفع أوراق القضية أو أرسل حقل text."
