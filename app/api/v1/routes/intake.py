@@ -36,7 +36,13 @@ from app.services.intake import (
     intake_service,
     run_intake_pipeline,
 )
-from app.services.r2_storage import (create_intake_upload, delete_case_document, delete_intake_upload, r2_is_configured, read_intake_upload, upload_case_document)
+from app.services.r2_storage import (
+    create_intake_upload,
+    delete_case_document,
+    r2_is_configured,
+    read_intake_upload,
+    upload_case_document,
+)
 
 router = APIRouter(prefix="/cases", tags=["intake"])
 logger = get_logger(__name__)
