@@ -72,13 +72,17 @@ def _ollama_model_ready() -> bool:
 def health() -> dict[str, object]:
     model_ready = _ollama_model_ready()
     tesseract_ready = _tesseract_ready()
+    ollama_ready = _ollama_ready()
     return {
-        "ok": bool(TOKEN and (tesseract_ready or model_ready)),
+        "ok": bool(TOKEN and (model_ready or tesseract_ready)),
         "service": "local-arabic-ocr",
-        "engine": "nuqta-ollama",
+        "engine": "nuqta-ollama" if model_ready else (
+            "tesseract-fallback" if tesseract_ready else None
+        ),
+        "primary_engine": "nuqta-ollama",
         "model": NUQTA_MODEL,
         "model_available": model_ready,
-        "ollama_available": _ollama_ready(),
+        "ollama_available": ollama_ready,
         "tesseract_fallback_available": tesseract_ready,
         "authentication_configured": bool(TOKEN),
     }
