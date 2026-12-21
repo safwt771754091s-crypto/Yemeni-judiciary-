@@ -163,6 +163,26 @@ class TestPdfOcrFallback:
 
 
 
+
+class TestShortTesseractResults:
+    def test_short_nonempty_ocr_is_preserved_for_image_uploads(self, monkeypatch):
+        from app.core.config import settings
+        from app.services import document_extraction as extraction
+
+        monkeypatch.setattr(settings, "ocr_remote_primary", False)
+        monkeypatch.setattr(settings, "gemini_api_key", None)
+        monkeypatch.setattr(settings, "pdf_text_min_chars", 80)
+        monkeypatch.setattr(extraction, "_tesseract_available", lambda: True)
+        monkeypatch.setattr(
+            "pytesseract.image_to_string",
+            lambda *args, **kwargs: "رقم ١٢",
+        )
+
+        # The minimum length is a PDF page-quality threshold, not a reason
+        # to discard a legitimate short image transcription.
+        assert extraction._ocr_image(object()) == "رقم ١٢"
+
+
 class TestGeminiVisionFallback:
     def test_gemini_is_used_when_tesseract_is_missing(self, monkeypatch):
         from app.core.config import settings
