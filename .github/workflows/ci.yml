@@ -40,7 +40,7 @@ jobs:
             tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng fonts-noto-core
 
       - name: Lint
-        run: python -m ruff check app scripts tests tools services/local-ai
+        run: python -m ruff check app scripts tests tools services/local-ai services/arabic-ocr/app
 
       - name: Offline search index is current
         # The offline search box ships app/static/legal-index.json and its
@@ -75,3 +75,6 @@ jobs:
 
       - name: Build local Arabic OCR worker image
         run: docker build -f services/local-ai/Dockerfile -t local-arabic-ocr:ci .
+
+      - name: Build private open-source OCR service image
+        run: docker build -f services/arabic-ocr/Dockerfile -t judiciary-arabic-ocr:ci .
