@@ -293,7 +293,10 @@ def _ocr_image(image: object) -> str:
             text = pytesseract.image_to_string(
                 image, lang=settings.ocr_languages, config=config
             )
-            if _letter_count(text) >= settings.pdf_text_min_chars:
+            # Keep every non-empty OCR result here. The PDF page-quality gate
+            # (usable_text) decides whether a short transcription is sufficient;
+            # image uploads have no later gate and must not lose short documents.
+            if text.strip():
                 return text
         except Exception as exc:
             logger.warning("Tesseract OCR failed; trying secondary OCR: %s", exc)
