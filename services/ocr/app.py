@@ -56,3 +56,48 @@ async def recognize(
     finally:
         image.close()
     return {"text": text}
+
+
+@app.post("/v1/ocr/pdf-page")
+async def recognize_pdf_page(
+    file: UploadFile = File(...),
+    page_index: int = 0,
+    authorization: str | None = Header(default=None),
+) -> dict[str, object]:
+    """OCR exactly one PDF page so queue consumers can checkpoint each page."""
+    if not TOKEN:
+        raise HTTPException(status_code=503, detail="OCR service is not configured")
+    supplied = authorization or ""
+    expected = f"Bearer {TOKEN}"
+    if not hmac.compare_digest(supplied.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    if page_index < 0 or page_index >= 100:
+        raise HTTPException(status_code=422, detail="Page index is outside the supported range")
+    raw = await file.read(25 * 1024 * 1024 + 1)
+    if not raw or len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDF is empty or exceeds 25 MiB")
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(status_code=415, detail="Expected a PDF document")
+    try:
+        import fitz
+        with fitz.open(stream=raw, filetype="pdf") as document:
+            if document.page_count < 1 or document.page_count > 100:
+                raise HTTPException(status_code=413, detail="PDF page count exceeds 100")
+            if page_index >= document.page_count:
+                raise HTTPException(status_code=422, detail="Page index exceeds document length")
+            page = document.load_page(page_index)
+            scale = 220 / 72
+            rect = page.rect
+            if rect.width <= 0 or rect.height <= 0 or rect.width * rect.height * scale * scale > MAX_PIXELS:
+                raise HTTPException(status_code=413, detail="PDF page dimensions exceed safe limit")
+            pix = page.get_pixmap(dpi=220, colorspace=fitz.csGRAY, alpha=False)
+            image = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+            try:
+                text = pytesseract.image_to_string(image, lang="ara+eng", config="--psm 6")
+            finally:
+                image.close()
+            return {"text": text, "page_index": page_index, "page_count": document.page_count}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=422, detail="PDF page could not be rendered or OCR'd") from None
