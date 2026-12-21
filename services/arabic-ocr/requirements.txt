@@ -1,5 +1,5 @@
 fastapi==0.115.12
 uvicorn[standard]==0.34.0
-python-multipart==0.0.20
-Pillow==11.1.0
+python-multipart==0.0.31
+Pillow==13.0.0
 pytesseract==0.3.13
