@@ -59,7 +59,31 @@ async def presign_intake_upload(
     if not r2_is_configured():
         raise HTTPException(status_code=503, detail="التخزين الآمن R2 غير مهيأ")
     suffix = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    if suffix not in SUPPORTED_SUFFIXES:
+    # Mobile file managers sometimes append a collision suffix after the real
+    # extension (for example, "case.pdf_01"). In that case the browser still
+    # reports the actual MIME type. Accept only MIME types that map to formats
+    # handled by the extractor; the file bytes are still sniffed/validated
+    # during extraction, so the client-provided MIME is not trusted as content.
+    mime = (content_type or "").split(";", 1)[0].strip().lower()
+    supported_mime = (
+        mime == "application/pdf"
+        or mime in {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "text/plain",
+            "text/markdown",
+            "text/csv",
+            "application/json",
+            "application/rtf",
+            "text/rtf",
+            "image/png",
+            "image/jpeg",
+            "image/tiff",
+            "image/bmp",
+            "image/webp",
+            "image/gif",
+        }
+    )
+    if suffix not in SUPPORTED_SUFFIXES and not supported_mime:
         raise HTTPException(status_code=415, detail="صيغة الملف غير مدعومة")
     if size > settings.max_upload_mb * 1024 * 1024:
         raise HTTPException(status_code=413, detail=f"الحد الأقصى للملف {settings.max_upload_mb} م.ب")
