@@ -417,3 +417,45 @@ def test_the_embedding_batch_is_bounded_by_the_same_budget(monkeypatch):
     with pytest.raises(LLMError):
         asyncio.run(provider.embed_documents(["نص"]))
     assert time.monotonic() - started < 5.0
+
+
+@pytest.mark.asyncio
+async def test_openai_compatible_provider_forwards_chat_template_kwargs(monkeypatch):
+    """Cloudflare-hosted Qwen needs thinking mode disabled for bounded JSON calls."""
+    from types import SimpleNamespace
+
+    from app.llm import provider as provider_module
+
+    captured = {}
+
+    class _Completions:
+        async def create(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(
+                model="test-model",
+                choices=[SimpleNamespace(message=SimpleNamespace(content='{"ok": true}'))],
+                usage=SimpleNamespace(prompt_tokens=3, completion_tokens=2),
+            )
+
+    class _Client:
+        chat = SimpleNamespace(completions=_Completions())
+
+    monkeypatch.setattr(
+        provider_module.settings,
+        "llm_chat_template_kwargs",
+        {"enable_thinking": False},
+    )
+    provider = provider_module.OpenAIProvider.__new__(provider_module.OpenAIProvider)
+    provider.name = "openai_compatible"
+    provider.model = "test-model"
+    provider._client = _Client()
+
+    result = await provider.complete(
+        system="Return JSON only.",
+        messages=[provider_module.ChatMessage(role="user", content="Test")],
+        json_mode=True,
+    )
+
+    assert captured["extra_body"]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert captured["response_format"] == {"type": "json_object"}
+    assert result.data == {"ok": True}

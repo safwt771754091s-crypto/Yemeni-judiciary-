@@ -653,6 +653,11 @@ class OpenAIProvider:
         }
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
+        if settings.llm_chat_template_kwargs:
+            # OpenAI SDK forwards extra_body fields verbatim to compatible gateways.
+            payload["extra_body"] = {
+                "chat_template_kwargs": settings.llm_chat_template_kwargs
+            }
         if timeout is not None:
             # Bounds this attempt only. The client's own timeout is the ceiling
             # for a call with no budget; the chain passes what is left of the

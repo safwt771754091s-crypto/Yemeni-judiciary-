@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     gemini_llm_model: str = "gemini-3.8-flash"
     llm_temperature: float = 0.0
     llm_max_tokens: int = 4096
+    # Optional provider-specific fields for OpenAI-compatible gateways.
+    llm_chat_template_kwargs: dict[str, object] = {}
     llm_timeout_seconds: float = 120.0
     #: Retries for transient provider failures (429/5xx/timeout). A rate-limited
     #: provider must not discard a drafted judgment mid-pipeline.
