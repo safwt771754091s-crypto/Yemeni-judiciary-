@@ -48,6 +48,36 @@ def test_remote_ocr_posts_image_with_bearer_auth(monkeypatch):
     assert captured["timeout"] == 7
 
 
+def test_remote_ocr_timeout_allows_slow_vision_inference(monkeypatch):
+    monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
+    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
+    monkeypatch.setattr(settings, "ocr_service_timeout_seconds", 300)
+    captured = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def read(self):
+            return json.dumps({"text": "نص قانوني"}).encode()
+
+    def fake_urlopen(request, timeout):
+        captured["timeout"] = timeout
+        return Response()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    image = Image.new("RGB", (80, 40), "white")
+    try:
+        assert document_extraction._remote_ocr_image(image) == "نص قانوني"
+    finally:
+        image.close()
+
+    assert captured["timeout"] == 60
+
+
 def test_remote_ocr_is_counted_as_available_engine(monkeypatch):
     monkeypatch.setattr(settings, "ocr_enabled", True)
     monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
