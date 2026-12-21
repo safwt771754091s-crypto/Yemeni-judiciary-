@@ -87,6 +87,7 @@ def test_configured_but_unreachable_remote_ocr_is_not_reported_available(monkeyp
 
 
 def test_remote_ocr_failure_falls_back_to_gemini(monkeypatch):
+    monkeypatch.setattr(settings, "ocr_remote_primary", True)
     monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
     monkeypatch.setattr(settings, "ocr_service_token", "test-token")
     monkeypatch.setattr(settings, "gemini_api_key", "configured")
@@ -108,6 +109,7 @@ def test_remote_ocr_failure_falls_back_to_gemini(monkeypatch):
 
 
 def test_remote_ocr_and_gemini_fail_with_both_diagnostics(monkeypatch):
+    monkeypatch.setattr(settings, "ocr_remote_primary", True)
     monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
     monkeypatch.setattr(settings, "ocr_service_token", "test-token")
     monkeypatch.setattr(settings, "gemini_api_key", "configured")
