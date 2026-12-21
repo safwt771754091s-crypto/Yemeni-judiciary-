@@ -271,13 +271,11 @@ def _gemini_ocr_image(image: object) -> str:
 def _ocr_image(image: object) -> str:
     """Run the configured primary OCR engine, then local fallbacks."""
     remote_error: Exception | None = None
-    remote_attempted = False
 
     # A dedicated local vision model (Nuqta) can be selected as primary.
     # This is important on the self-hosted stack, whose API container also has
     # Tesseract installed for compatibility and emergency fallback.
     if settings.ocr_remote_primary and _remote_ocr_available():
-        remote_attempted = True
         try:
             text = _remote_ocr_image(image)
             if text.strip():
