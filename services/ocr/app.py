@@ -101,3 +101,32 @@ async def recognize_pdf_page(
         raise
     except Exception:
         raise HTTPException(status_code=422, detail="PDF page could not be rendered or OCR'd") from None
+
+@app.post("/v1/pdf/info")
+async def inspect_pdf(
+    file: UploadFile = File(...),
+    authorization: str | None = Header(default=None),
+) -> dict[str, int]:
+    """Return bounded PDF metadata so the API can enqueue one task per page."""
+    if not TOKEN:
+        raise HTTPException(status_code=503, detail="OCR service is not configured")
+    supplied = authorization or ""
+    expected = f"Bearer {TOKEN}"
+    if not hmac.compare_digest(supplied.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    raw = await file.read(25 * 1024 * 1024 + 1)
+    if not raw or len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDF is empty or exceeds 25 MiB")
+    if not raw.startswith(b"%PDF-"):
+        raise HTTPException(status_code=415, detail="Expected a PDF document")
+    try:
+        import fitz
+        with fitz.open(stream=raw, filetype="pdf") as document:
+            page_count = document.page_count
+            if page_count < 1 or page_count > 100:
+                raise HTTPException(status_code=413, detail="PDF page count exceeds 100")
+            return {"page_count": page_count, "file_size": len(raw)}
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=422, detail="PDF metadata could not be read") from None
