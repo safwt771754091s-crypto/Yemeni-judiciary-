@@ -352,8 +352,9 @@ def _remote_ocr_image(image: object) -> str:
         method="POST",
     )
     try:
-        # Bound an unresponsive optional OCR worker so first intake does not hang.
-        timeout = min(max(float(settings.ocr_service_timeout_seconds), 1.0), 12.0)
+        # Honour the configured OCR budget (Nuqta vision inference can take
+        # tens of seconds per page) while keeping each serverless request bounded.
+        timeout = min(max(float(settings.ocr_service_timeout_seconds), 1.0), 60.0)
         with urllib.request.urlopen(request, timeout=timeout) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
