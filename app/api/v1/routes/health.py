@@ -51,7 +51,8 @@ async def _intake_worker_status() -> dict:
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(4.0, connect=2.0)) as client:
             response = await client.get(f"{worker_url.rstrip('/')}/health")
-            response.raise_for_status()
+            if not response.is_success:
+                return {"configured": True, "available": False, "http_status": response.status_code}
             data = response.json()
         return {
             "configured": True,
