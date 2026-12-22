@@ -394,12 +394,7 @@ async function waitForPdfOcr(objectKeys){
       );
       if(!extracted)
         throw new Error("انتهت مهمة OCR دون نص مستخرج." + (failed.length ? " " + failed.join("؛ ") : ""));
-      if(failed.length){
-        $("warnBox").innerHTML = "ℹ️ <b>استخراج جزئي:</b> تم استرداد نص بعض الصفحات، وتعذر استخراج صفحات أخرى:<ul style='margin:8px 0 0'>" +
-          failed.map(x=>"<li>"+esc(x)+"</li>").join("") + "</ul>";
-        $("warnBox").classList.remove("hide");
-      }
-      return extracted;
+      return {text:extracted, warnings:failed};
     }
     await new Promise(resolve=>setTimeout(resolve,2000));
   }
@@ -433,12 +428,14 @@ async function run(withJudgment){
     }
 
     let caseText = $("text").value.trim();
+    let ocrWarnings = [];
     const pdfOnly = FILES.length > 0 && FILES.every(f =>
       f.type === "application/pdf" || /\.pdf$/i.test(f.name)
     );
     if(pdfOnly){
       const extracted = await waitForPdfOcr(uploadedKeys);
-      caseText = [caseText, extracted].filter(Boolean).join("\n\n");
+      caseText = [caseText, extracted.text].filter(Boolean).join("\n\n");
+      ocrWarnings = extracted.warnings;
       $("text").value = caseText;
       FILES = [];
       renderFiles();
@@ -461,6 +458,10 @@ async function run(withJudgment){
     }
     if(!d || typeof d !== "object" || !d.classification || !d.details)
       throw new Error("استجابة الخادم غير مكتملة؛ لم تُعتمد أي نتيجة.");
+    if(ocrWarnings.length){
+      d.warnings = Array.isArray(d.warnings) ? d.warnings : [];
+      d.warnings.push("استخراج OCR جزئي؛ الصفحات التي لم تُقرأ: " + ocrWarnings.join("؛ "));
+    }
     render(d);
     $("results").classList.remove("hide");
     document.querySelector('.tabs button[data-tab="tab-class"]').click();
