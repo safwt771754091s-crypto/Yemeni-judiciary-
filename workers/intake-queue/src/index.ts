@@ -167,6 +167,61 @@ async function storePageImage(request: Request, env: Env): Promise<Response> {
   return json({ key, stored: true });
 }
 
+
+async function storeCaseDocument(request: Request, env: Env): Promise<Response> {
+  if (!authorized(request, env.INTAKE_QUEUE_TOKEN)) return json({ error: "unauthorized" }, 401);
+  const caseId = request.headers.get("X-Case-Id") || "";
+  const owner = safeOwner(request.headers.get("X-Intake-User"));
+  const filename = (request.headers.get("X-Case-Filename") || "document")
+    .replace(/[^\w. -]/gu, "_").trim().slice(0, 180) || "document";
+  const digest = request.headers.get("X-File-Sha256") || "";
+  if (!validUuid(caseId) || !owner || !/^[a-f0-9]{64}$/i.test(digest)) {
+    return json({ error: "invalid case document metadata" }, 422);
+  }
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength < 1 || bytes.byteLength > 25 * 1024 * 1024) {
+    return json({ error: "case document size is invalid" }, 413);
+  }
+  const key = `cases/${caseId}/evidence/${crypto.randomUUID()}/${filename}`;
+  await env.INTAKE_FILES.put(key, bytes, {
+    httpMetadata: { contentType: request.headers.get("content-type") || "application/octet-stream" },
+    customMetadata: { caseId, uploadedBy: owner, sha256: digest },
+  });
+  return json({ key, stored: true, size: bytes.byteLength });
+}
+
+async function deleteCaseDocument(request: Request, env: Env): Promise<Response> {
+  if (!authorized(request, env.INTAKE_QUEUE_TOKEN)) return json({ error: "unauthorized" }, 401);
+  const input = await request.json() as { object_key?: unknown };
+  const key = input.object_key;
+  if (typeof key !== "string" || !key.startsWith("cases/") || key.includes("..")) {
+    return json({ error: "invalid case object key" }, 422);
+  }
+  await env.INTAKE_FILES.delete(key);
+  return json({ deleted: true });
+}
+
+async function downloadCaseDocument(request: Request, env: Env, url: URL): Promise<Response> {
+  const claims = await verifyUploadToken(url.searchParams.get("token") || "", env.INTAKE_QUEUE_TOKEN);
+  const key = claims?.key;
+  const filename = claims?.filename;
+  const expires = Number(claims?.exp);
+  if (!claims || typeof key !== "string" || !key.startsWith("cases/") || key.includes("..") ||
+      typeof filename !== "string" || !Number.isInteger(expires) || expires < Math.floor(Date.now() / 1000)) {
+    return json({ error: "invalid or expired download authorization" }, 401);
+  }
+  const object = await env.INTAKE_FILES.get(key);
+  if (!object) return json({ error: "document not found" }, 404);
+  return new Response(object.body, {
+    headers: {
+      "content-type": object.httpMetadata?.contentType || "application/octet-stream",
+      "content-length": String(object.size),
+      "content-disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(filename),
+      "cache-control": "private, no-store",
+    },
+  });
+}
+
 async function inspectAndEnqueue(
   request: Request,
   env: Env,
@@ -258,6 +313,18 @@ export default {
     if (request.method === "PUT" && url.pathname === "/r2/page-image") {
       try { return await storePageImage(request, env); }
       catch (error) { return json({ error: error instanceof Error ? error.message : "page upload failed" }, 502); }
+    }
+    if (request.method === "PUT" && url.pathname === "/r2/case-document") {
+      try { return await storeCaseDocument(request, env); }
+      catch (error) { return json({ error: error instanceof Error ? error.message : "case upload failed" }, 502); }
+    }
+    if (request.method === "POST" && url.pathname === "/r2/delete-case-document") {
+      try { return await deleteCaseDocument(request, env); }
+      catch (error) { return json({ error: error instanceof Error ? error.message : "case delete failed" }, 502); }
+    }
+    if (request.method === "GET" && url.pathname === "/download") {
+      try { return await downloadCaseDocument(request, env, url); }
+      catch (error) { return json({ error: error instanceof Error ? error.message : "download failed" }, 502); }
     }
     if (request.method === "POST" && url.pathname === "/enqueue-pdf") {
       try { return await inspectAndEnqueue(request, env); }
