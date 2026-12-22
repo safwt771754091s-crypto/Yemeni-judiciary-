@@ -55,7 +55,7 @@ def _owner_prefix(user_id: str) -> str:
 
 def _require_callback_token(token: str | None) -> None:
     expected = settings.intake_callback_token or ""
-    supplied = token or ""
+    supplied = (token or "").removeprefix("Bearer ").strip()
     if not expected or not hmac.compare_digest(supplied.encode(), expected.encode()):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
@@ -80,9 +80,7 @@ async def _refresh_job_state(conn, job_id: uuid.UUID) -> None:
     failed = int(counts["failed"] or 0)
     all_files_registered = int(counts["registered_files"] or 0) == int(job["source_file_count"])
     all_pages_finished = completed + failed == int(job["total_pages"]) and int(job["total_pages"]) > 0
-    state = "failed" if all_pages_finished and failed else "completed" if all_pages_finished and all_files_registered else "processing"
-    if all_pages_finished and all_files_registered:
-        state = "failed" if failed else "completed"
+    state = "failed" if all_pages_finished and all_files_registered and failed else "completed" if all_pages_finished and all_files_registered else "processing"
     await conn.execute(
         """
         update intake_jobs
@@ -177,7 +175,7 @@ async def get_intake_job(job_id: uuid.UUID, user: CurrentUserDep) -> dict[str, A
 @router.post("/internal/intake-jobs/register", include_in_schema=False)
 async def register_job_pages(
     payload: PageRegistration,
-    x_intake_worker_token: Annotated[str | None, Header(alias="X-Intake-Worker-Token")] = None,
+    x_intake_worker_token: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> dict[str, bool]:
     _require_callback_token(x_intake_worker_token)
     async with database.transaction() as conn:
