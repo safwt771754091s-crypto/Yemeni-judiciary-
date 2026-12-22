@@ -1,30 +1,42 @@
 # Asynchronous PDF intake worker
 
-This Worker is a source-only implementation scaffold for the durable PDF page queue.
-It is intentionally not deployed or bound to the production queue.
+This Worker is the Cloudflare page-OCR consumer for the judiciary platform. It uses
+Cloudflare Queues, the private R2 bucket, and Workers AI. It must call the Cloudflare
+FastAPI Container API for job registration and page-result persistence. It must never
+call Vercel.
 
-## Required encrypted Worker secrets
+## Required encrypted Worker secret
 
-- `INTAKE_QUEUE_TOKEN`: authenticates the Vercel producer endpoint.
-- `INTAKE_CALLBACK_TOKEN`: authenticates callbacks into the Vercel API.
-- `OCR_SERVICE_TOKEN`: the existing private OCR service token.
+- `INTAKE_QUEUE_TOKEN`: shared authentication secret. It must match the value configured
+  on the `yemeni-judiciary-api` Worker.
 
-## Required non-secret Worker variables
+## Required non-secret Worker variable
 
-- `OCR_SERVICE_URL`: base URL of the private OCR service.
-- `INTAKE_CALLBACK_URL`: base URL of the Vercel application, ending before `/api/v1/internal/intake-jobs`.
+- `INTAKE_CALLBACK_URL`: `https://yemeni-judiciary-api.albyysks.workers.dev`.
+  The source rejects any `.vercel.app` callback host.
 
 ## Required bindings
 
 - R2 bucket `yemeni-judiciary-files` as `INTAKE_FILES`.
 - Queue `judiciary-intake-pages` as producer and consumer `INTAKE_QUEUE`.
+- Workers AI binding `AI` for Arabic page OCR.
 
-## Protocol
+## Data flow
 
-1. Vercel creates an owner-scoped job and calls `POST /enqueue-pdf` with its job id, file index and owner-scoped R2 staging key.
-2. The Worker validates the request, reads the PDF from the private R2 binding and asks the OCR service for bounded page metadata.
-3. The Worker calls the authenticated `/register` callback before sending one message per page.
-4. The queue consumer OCRs one page per message and posts the text to the authenticated `/page` callback.
-5. Vercel must verify job ownership and page identity, persist page text idempotently, and update aggregate progress.
+1. Browser requests an upload URL from the Cloudflare API and uploads the PDF directly to
+   private R2. The browser never sends the PDF bytes to Vercel.
+2. Browser sends only the R2 object key to the Cloudflare API.
+3. The FastAPI Container on Cloudflare reads the PDF from R2, renders page images, stores
+   those images in R2, and submits page references to this Worker.
+4. This Worker registers the job with the Cloudflare API and sends page messages to
+   `judiciary-intake-pages`.
+5. Queue messages are OCR'd with Workers AI. Extracted text is sent back to the Cloudflare
+   API Container and persisted in Neon PostgreSQL.
+6. The browser polls the Cloudflare API for job status and extracted text.
 
-The callback endpoints and the Vercel producer are not yet implemented. Do not deploy or activate this Worker until those endpoints, UI polling, and automated tests are complete. The queue currently has no active producer or consumer.
+## Deployment safety
+
+The currently deployed Worker already has the queue, R2, and AI bindings. Do not create a
+second queue or replace its production bindings. Deploy source changes only after the API
+Container is healthy, then update `INTAKE_CALLBACK_URL` to the Cloudflare API host and
+verify a complete Arabic scanned-PDF round trip.
