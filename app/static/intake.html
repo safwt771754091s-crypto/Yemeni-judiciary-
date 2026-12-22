@@ -387,16 +387,19 @@ async function waitForPdfOcr(objectKeys){
     const done = Number(state.processed_pages || 0);
     $("spin").innerHTML = '<span class="spin"></span>' +
       (total ? `جارٍ التعرّف الضوئي على الصفحات: ${done} من ${total}…` : "جارٍ تجهيز صفحات ملف PDF…");
-    if(state.status === "completed"){
-      if(!String(state.extracted_text || "").trim())
-        throw new Error("اكتملت المهمة لكن لم يُستخرج نص قابل للعرض من صفحات PDF.");
-      return String(state.extracted_text);
-    }
-    if(state.status === "failed"){
+    if(state.status === "completed" || state.status === "failed"){
+      const extracted = String(state.extracted_text || "").trim();
       const failed = (state.page_errors || []).map(x =>
         "الملف " + (Number(x.file_index)+1) + "، الصفحة " + (Number(x.page_index)+1) + ": " + (x.error || "فشل OCR")
-      ).join("؛ ");
-      throw new Error("تعذّر إكمال استخراج بعض صفحات PDF." + (failed ? " " + failed : ""));
+      );
+      if(!extracted)
+        throw new Error("انتهت مهمة OCR دون نص مستخرج." + (failed.length ? " " + failed.join("؛ ") : ""));
+      if(failed.length){
+        $("warnBox").innerHTML = "ℹ️ <b>استخراج جزئي:</b> تم استرداد نص بعض الصفحات، وتعذر استخراج صفحات أخرى:<ul style='margin:8px 0 0'>" +
+          failed.map(x=>"<li>"+esc(x)+"</li>").join("") + "</ul>";
+        $("warnBox").classList.remove("hide");
+      }
+      return extracted;
     }
     await new Promise(resolve=>setTimeout(resolve,2000));
   }
