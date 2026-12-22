@@ -1,0 +1,47 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "yemeni-judiciary-api",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-23",
+  "compatibility_flags": [],
+  "containers": [
+    {
+      "class_name": "JudiciaryApiContainer",
+      "scheduling_policy": "durable_object",
+      "instances": 1,
+      "max_instances": 1,
+      "images": {
+        "base": {
+          "dockerfile": "./Dockerfile"
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "JUDICIARY_API",
+        "class_name": "JudiciaryApiContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["JudiciaryApiContainer"]
+    }
+  ],
+  "vars": {
+    "APP_ENV": "production",
+    "JUDICIARY_R2_BUCKET": "yemeni-judiciary-files",
+    "JUDICIARY_R2_REGION": "auto",
+    "OCR_ENABLED": "true",
+    "OCR_LANGUAGES": "ara+eng",
+    "OCR_DPI": "300",
+    "OCR_PSM": "6",
+    "MAX_UPLOAD_MB": "25",
+    "MAX_UPLOAD_FILES": "10",
+    "LLM_PROVIDER": "mock",
+    "EMBEDDING_PROVIDER": "hash"
+  }
+}
