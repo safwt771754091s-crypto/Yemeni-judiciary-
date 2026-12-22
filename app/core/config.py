@@ -224,6 +224,8 @@ class Settings(BaseSettings):
     #: next deploy without anyone having to reach the Vercel dashboard. Override it
     #: (or clear it) with CANONICAL_HOST for a self-hosted or preview deployment.
     canonical_host: str | None = "yemeni-judiciary.vercel.app"
+    # Exact browser origins allowed when the UI and API are hosted separately.
+    cors_allowed_origins: str = ""
     #: Extra hostnames that must redirect to ``canonical_host``. Listed explicitly so
     #: a Vercel preview URL - a different host every time - keeps working. Stored as
     #: a comma-separated string because pydantic-settings parses a list field as
@@ -350,6 +352,11 @@ class Settings(BaseSettings):
     @property
     def database_enabled(self) -> bool:
         return bool(self.database_url)
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """Exact origins allowed to call the API from a separate frontend host."""
+        return [part.strip().rstrip("/") for part in self.cors_allowed_origins.split(",") if part.strip()]
 
     @property
     def redirect_host_names(self) -> set[str]:
