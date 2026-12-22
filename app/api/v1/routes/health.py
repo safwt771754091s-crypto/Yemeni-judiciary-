@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
+import httpx
+
 from fastapi import APIRouter
 
 from app.core.config import settings
@@ -40,11 +42,41 @@ async def health() -> dict:
     }
 
 
+
+async def _intake_worker_status() -> dict:
+    worker_url = settings.intake_queue_worker_url
+    configured = bool(worker_url and settings.intake_queue_token)
+    if not configured:
+        return {"configured": False, "available": False}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(4.0, connect=2.0)) as client:
+            response = await client.get(f"{worker_url.rstrip('/')}/health")
+            if not response.is_success:
+                return {"configured": True, "available": False, "http_status": response.status_code}
+            data = response.json()
+        return {
+            "configured": True,
+            "available": data.get("status") == "ready",
+            "queue_binding": bool(data.get("queue_binding")),
+            "r2_binding": bool(data.get("r2_binding")),
+            "ai_binding": bool(data.get("ai_binding")),
+            "auth_configured": bool(data.get("auth_configured")),
+            "callback_configured": bool(data.get("callback_configured")),
+        }
+    except Exception as exc:
+        return {"configured": True, "available": False, "error": type(exc).__name__}
+
+
 @router.get("/health/ready", summary="فحص الجاهزية والاعتماديات")
 async def readiness() -> dict:
     db_ok = await database.healthy()
+    intake_worker = await _intake_worker_status()
+    ocr = ocr_status()
+    ocr["async_provider"] = "cloudflare-workers-ai" if intake_worker.get("available") and intake_worker.get("ai_binding") else None
+    ocr["async_available"] = bool(intake_worker.get("available") and intake_worker.get("ai_binding"))
+    dependencies_ok = (db_ok or not settings.database_enabled) and (intake_worker["available"] or not intake_worker["configured"])
     return {
-        "status": "ready" if db_ok or not settings.database_enabled else "degraded",
+        "status": "ready" if dependencies_ok else "degraded",
         "database": {
             "configured": settings.database_enabled,
             "connected": db_ok,
@@ -58,6 +90,7 @@ async def readiness() -> dict:
             "vector_weight": settings.vector_weight,
             "keyword_weight": settings.keyword_weight,
         },
-        "ocr": ocr_status(),
+        "ocr": ocr,
+        "intake_queue": intake_worker,
         "n8n": {"enabled": settings.n8n_enabled},
     }
