@@ -12,10 +12,10 @@ The public intake API and all file-processing code run in Cloudflare:
 4. The FastAPI application runs in a Cloudflare Container. It reads the PDF from R2,
    renders pages, stores page images in R2, and registers a job in Neon PostgreSQL.
 5. The existing `yemeni-judiciary-intake` Worker sends page tasks to the existing
-   `judiciary-intake-pages` Queue and performs Arabic OCR with the Cloudflare Workers AI
-   binding.
-6. The OCR Worker sends page text back to the Cloudflare API Container. The API persists
-   page results and job state in Neon.
+   `judiciary-intake-pages` Queue and dispatches each rendered page to the Cloudflare API Container for local Arabic Tesseract OCR.
+6. The queue Worker posts the page PNG to the authenticated `/api/v1/internal/intake-jobs/ocr`
+   endpoint. Tesseract runs inside the Cloudflare API Container and the endpoint persists
+   extracted text and job state in Neon.
 7. The browser polls the Cloudflare API for progress and extracted text.
 
 **Vercel must never receive PDF bytes, page images, OCR work, or intake API requests.**
@@ -27,7 +27,7 @@ It is only the temporary static UI host in this migration phase.
 - Existing intake Worker: `yemeni-judiciary-intake`.
 - Existing private R2 bucket: `yemeni-judiciary-files`.
 - Existing queue: `judiciary-intake-pages`.
-- Existing Workers AI binding on the intake Worker.
+- No Workers AI binding is required by the intake Worker.
 
 Do not create duplicate buckets or queues and do not replace the existing intake Worker.
 
@@ -97,7 +97,7 @@ CORS with bearer-token access.
    - Browser upload PUT goes directly to R2.
    - API requests go to the Cloudflare API Worker.
    - PDF rendering and page-image storage occur inside Cloudflare.
-   - Queue OCR runs on Workers AI.
+   - Queue dispatches PNG pages to the Cloudflare API Container; Tesseract OCR runs there.
    - Job state and extracted text persist in Neon.
    - No request containing file bytes or OCR text is sent to Vercel.
 7. Verify partial-page failures, retries, duplicate callbacks, job ownership isolation,
