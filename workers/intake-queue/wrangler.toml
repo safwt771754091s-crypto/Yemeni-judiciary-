@@ -19,12 +19,9 @@ bucket_name = "yemeni-judiciary-files"
 
 # Configure these as encrypted Worker secrets, never as plaintext in this file:
 # INTAKE_QUEUE_TOKEN
-# INTAKE_CALLBACK_TOKEN
-# OCR_SERVICE_TOKEN
 #
 # Non-secret variable to configure in the Worker environment:
-# OCR_SERVICE_URL
-# INTAKE_CALLBACK_URL
+# INTAKE_CALLBACK_URL = https://yemeni-judiciary-api.albyysks.workers.dev
 
 
 [ai]
