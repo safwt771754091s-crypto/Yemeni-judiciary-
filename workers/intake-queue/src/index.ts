@@ -37,7 +37,7 @@ function validUuid(value: unknown): value is string {
 
 async function callback(env: Env, path: string, payload: unknown): Promise<void> {
   const base = env.INTAKE_CALLBACK_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}${path}`, {
+  const response = await fetch(`${base}/api/v1/internal/intake-jobs${path}`, {
     method: "POST",
     headers: {
       "authorization": `Bearer ${env.INTAKE_CALLBACK_TOKEN}`,
