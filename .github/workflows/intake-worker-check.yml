@@ -1,0 +1,20 @@
+name: Intake OCR worker validation
+
+on:
+  push:
+    branches:
+      - fix/async-intake-queue
+    paths:
+      - "workers/intake-queue/**"
+      - ".github/workflows/intake-worker-check.yml"
+
+jobs:
+  worker-dry-run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bundle and validate Cloudflare Worker without deploying
+        run: npx --yes wrangler@4 deploy --dry-run --outdir=/tmp/intake-worker-build --config=workers/intake-queue/wrangler.toml
