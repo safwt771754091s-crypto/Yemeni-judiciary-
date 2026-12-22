@@ -221,8 +221,17 @@ def delete_intake_upload(*, object_key: str, user_id: str) -> None:
     owner = re.sub(r"[^a-zA-Z0-9_-]", "_", str(user_id))[:100]
     if not object_key.startswith(f"intake/{owner}/") or ".." in object_key.split("/"):
         raise ValueError("Invalid intake object key")
+    worker = _intake_worker_base()
+    if worker:
+        response = httpx.post(
+            f"{worker}/r2/delete-intake-upload",
+            headers=_intake_worker_headers(),
+            json={"object_key": object_key, "user_id": owner},
+            timeout=httpx.Timeout(20.0, connect=5.0),
+        )
+        response.raise_for_status()
+        return
     _client().delete_object(Bucket=settings.judiciary_r2_bucket, Key=object_key)
-
 
 
 def upload_intake_page_image(*, user_id: str, job_id: str, file_index: int, page_index: int, payload: bytes) -> str:
