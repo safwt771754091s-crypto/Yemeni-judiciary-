@@ -14,6 +14,9 @@ from app.api.deps import CurrentUserDep
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.pool import database
+from starlette.concurrency import run_in_threadpool
+from app.services.document_extraction import render_pdf_pages_for_queue
+from app.services.r2_storage import read_intake_upload, upload_intake_page_image
 
 router = APIRouter(tags=["intake-jobs"])
 logger = get_logger(__name__)
@@ -119,10 +122,21 @@ async def create_intake_job(payload: IntakeJobCreate, user: CurrentUserDep) -> d
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
             for index, object_key in enumerate(keys):
+                _filename, pdf_bytes, _mime = await run_in_threadpool(
+                    read_intake_upload, object_key=object_key, user_id=owner_id
+                )
+                page_images = await run_in_threadpool(render_pdf_pages_for_queue, pdf_bytes, max_pages=100)
+                page_image_keys = []
+                for page_index, image_bytes in enumerate(page_images):
+                    page_image_keys.append(await run_in_threadpool(
+                        upload_intake_page_image, user_id=owner_id, job_id=str(job_id),
+                        file_index=index, page_index=page_index, payload=image_bytes
+                    ))
                 response = await client.post(
                     worker_url,
                     headers={"Authorization": f"Bearer {settings.intake_queue_token}"},
-                    json={"job_id": str(job_id), "file_index": index, "object_key": object_key},
+                    json={"job_id": str(job_id), "file_index": index, "object_key": object_key,
+                          "page_image_keys": page_image_keys},
                 )
                 response.raise_for_status()
     except Exception as exc:
