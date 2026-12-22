@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - fix/async-intake-queue
+      - feat/cloudflare-native-intake-v2
     paths:
       - "workers/intake-queue/**"
       - ".github/workflows/intake-worker-check.yml"
+  workflow_dispatch:
 
 jobs:
   worker-dry-run:
@@ -19,6 +21,16 @@ jobs:
       - name: Bundle and validate Cloudflare Worker without deploying
         run: npx --yes wrangler@4 deploy --dry-run --outdir=/tmp/intake-worker-build --config=workers/intake-queue/wrangler.toml
 
+  api-container-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate Cloudflare API Worker and Container config without deploying
+        run: npx --yes wrangler@4 deploy --dry-run --outdir=/tmp/api-worker-build --config=wrangler.jsonc
+
   pdf-render-tests:
     runs-on: ubuntu-latest
     steps:
@@ -30,5 +42,5 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest pytest-asyncio pytest-timeout
-      - name: Test PDF page rendering
-        run: python -m pytest -q tests/test_pdf_queue_rendering.py
+      - name: Test PDF page rendering and intake routing
+        run: python -m pytest -q tests/test_pdf_queue_rendering.py tests/test_intake_jobs.py
