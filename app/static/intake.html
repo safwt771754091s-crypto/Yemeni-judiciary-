@@ -367,6 +367,42 @@ document.querySelectorAll(".tabs button").forEach(b=>{
 $("go").onclick = () => run(true);
 $("goNoJudge").onclick = () => run(false);
 
+async function waitForPdfOcr(objectKeys){
+  const start = Date.now();
+  const created = await fetch("/api/v1/cases/intake/jobs", {
+    method:"POST",
+    headers:{...auth(), "Content-Type":"application/json"},
+    body:JSON.stringify({object_keys:objectKeys})
+  });
+  const job = await created.json().catch(()=>({}));
+  if(!created.ok || !job.job_id)
+    throw new Error(job.detail || "تعذر بدء مهمة استخراج PDF في الخلفية.");
+  while(Date.now() - start < 12 * 60 * 1000){
+    const response = await fetch("/api/v1/cases/intake/jobs/" + encodeURIComponent(job.job_id), {
+      headers:auth(), cache:"no-store"
+    });
+    const state = await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(state.detail || "تعذرت متابعة مهمة استخراج النص.");
+    const total = Number(state.total_pages || 0);
+    const done = Number(state.processed_pages || 0);
+    $("spin").innerHTML = '<span class="spin"></span>' +
+      (total ? `جارٍ التعرّف الضوئي على الصفحات: ${done} من ${total}…` : "جارٍ تجهيز صفحات ملف PDF…");
+    if(state.status === "completed"){
+      if(!String(state.extracted_text || "").trim())
+        throw new Error("اكتملت المهمة لكن لم يُستخرج نص قابل للعرض من صفحات PDF.");
+      return String(state.extracted_text);
+    }
+    if(state.status === "failed"){
+      const failed = (state.page_errors || []).map(x =>
+        "الملف " + (Number(x.file_index)+1) + "، الصفحة " + (Number(x.page_index)+1) + ": " + (x.error || "فشل OCR")
+      ).join("؛ ");
+      throw new Error("تعذّر إكمال استخراج بعض صفحات PDF." + (failed ? " " + failed : ""));
+    }
+    await new Promise(resolve=>setTimeout(resolve,2000));
+  }
+  throw new Error("ما زالت مهمة OCR قيد المعالجة. أعد فتح الصفحة وتحقق من حالة المهمة قبل إعادة رفع الملف.");
+}
+
 async function run(withJudgment){
   $("err").classList.add("hide");
   $("results").classList.add("hide");
@@ -378,6 +414,7 @@ async function run(withJudgment){
   $("go").disabled = $("goNoJudge").disabled = true;
   try{
     const fd = new FormData();
+    const uploadedKeys = [];
     for(const f of FILES){
       if(f.size < 1 || f.size > 25 * 1024 * 1024) throw new Error("حجم الملف غير مسموح: " + f.name);
       const presignForm = new FormData();
@@ -389,9 +426,23 @@ async function run(withJudgment){
       if(!pr.ok || !pd.url || !pd.key) throw new Error(pd.detail || "تعذر تجهيز رفع " + f.name);
       const put = await fetch(pd.url, {method:"PUT", headers:{"Content-Type":pd.content_type}, body:f});
       if(!put.ok) throw new Error("فشل رفع الملف إلى التخزين الآمن: " + f.name + " (HTTP " + put.status + ")");
-      fd.append("uploaded_file_keys", pd.key);
+      uploadedKeys.push(pd.key);
     }
-    const t = $("text").value.trim(); if(t) fd.append("text", t);
+
+    let caseText = $("text").value.trim();
+    const pdfOnly = FILES.length > 0 && FILES.every(f =>
+      f.type === "application/pdf" || /\.pdf$/i.test(f.name)
+    );
+    if(pdfOnly){
+      const extracted = await waitForPdfOcr(uploadedKeys);
+      caseText = [caseText, extracted].filter(Boolean).join("\n\n");
+      $("text").value = caseText;
+      FILES = [];
+      renderFiles();
+    }else{
+      for(const key of uploadedKeys) fd.append("uploaded_file_keys", key);
+    }
+    if(caseText) fd.append("text", caseText);
     if($("declared").value) fd.append("declared_case_type", $("declared").value);
     if($("caseNumber").value.trim()) fd.append("case_number", $("caseNumber").value.trim());
     if($("courtName").value.trim()) fd.append("court_name", $("courtName").value.trim());
