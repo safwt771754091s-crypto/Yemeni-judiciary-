@@ -306,6 +306,16 @@ async function processPage(message: IntakePageMessage, env: Env): Promise<void> 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/health") {
+      return json({
+        status: "ready",
+        queue_binding: Boolean(env.INTAKE_QUEUE),
+        r2_binding: Boolean(env.INTAKE_FILES),
+        ai_binding: Boolean(env.AI),
+        auth_configured: Boolean(env.INTAKE_QUEUE_TOKEN),
+        callback_configured: Boolean(env.INTAKE_CALLBACK_URL),
+      });
+    }
     if (request.method === "OPTIONS" && url.pathname === "/upload") {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
     }
