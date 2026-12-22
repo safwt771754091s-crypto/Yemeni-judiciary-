@@ -3,9 +3,8 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-import httpx
-
 from fastapi import APIRouter
+import httpx
 
 from app.core.config import settings
 from app.db.pool import database
