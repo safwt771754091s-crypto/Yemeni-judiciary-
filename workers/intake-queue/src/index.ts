@@ -4,7 +4,6 @@ export interface Env {
   INTAKE_QUEUE_TOKEN: string;
   AI: Ai;
   INTAKE_CALLBACK_URL: string;
-  INTAKE_CALLBACK_TOKEN: string;
 }
 
 interface IntakePageMessage {
@@ -39,13 +38,133 @@ async function callback(env: Env, path: string, payload: unknown): Promise<void>
   const response = await fetch(`${base}/api/v1/internal/intake-jobs${path}`, {
     method: "POST",
     headers: {
-      "authorization": `Bearer ${env.INTAKE_CALLBACK_TOKEN}`,
-      "X-Intake-Worker-Token": env.INTAKE_CALLBACK_TOKEN,
+      "authorization": `Bearer ${env.INTAKE_QUEUE_TOKEN}`,
+      "X-Intake-Worker-Token": env.INTAKE_QUEUE_TOKEN,
       "content-type": "application/json",
     },
     body: JSON.stringify(payload),
   });
   if (!response.ok) throw new Error(`intake callback failed: HTTP ${response.status}`);
+}
+
+
+function corsHeaders(request: Request): Record<string, string> {
+  const origin = request.headers.get("origin") || "";
+  const allowed = origin === "https://yemeni-judiciary-staging.vercel.app" ||
+    (origin.startsWith("https://yemeni-judiciary-staging-") && origin.endsWith(".vercel.app"));
+  return allowed ? {
+    "access-control-allow-origin": origin,
+    "access-control-allow-methods": "PUT, POST, OPTIONS",
+    "access-control-allow-headers": "Content-Type",
+    "access-control-max-age": "86400",
+    "vary": "Origin",
+  } : {};
+}
+
+function decodeBase64Url(value: string): Uint8Array {
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - value.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+async function verifyUploadToken(token: string, secret: string): Promise<Record<string, unknown> | null> {
+  const parts = token.split(".");
+  if (parts.length !== 2 || !secret) return null;
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"],
+    );
+    const valid = await crypto.subtle.verify(
+      "HMAC", key, decodeBase64Url(parts[1]), new TextEncoder().encode(parts[0]),
+    );
+    if (!valid) return null;
+    const claims = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[0])));
+    return claims && typeof claims === "object" ? claims : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeOwner(value: unknown): string {
+  return typeof value === "string" ? value.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 100) : "";
+}
+
+async function uploadIntakeObject(request: Request, env: Env, url: URL): Promise<Response> {
+  const originHeaders = corsHeaders(request);
+  const claims = await verifyUploadToken(url.searchParams.get("token") || "", env.INTAKE_QUEUE_TOKEN);
+  if (!claims) return json({ error: "invalid or expired upload authorization" }, 401);
+  const owner = safeOwner(claims.owner);
+  const key = claims.key;
+  const size = Number(claims.size);
+  const expires = Number(claims.exp);
+  const mime = claims.content_type;
+  if (!owner || typeof key !== "string" || !key.startsWith(`intake/${owner}/`) ||
+      key.includes("..") || !Number.isInteger(size) || size < 1 || size > 25 * 1024 * 1024 ||
+      !Number.isInteger(expires) || expires < Math.floor(Date.now() / 1000) ||
+      typeof mime !== "string" || request.headers.get("content-type") !== mime) {
+    return json({ error: "invalid upload claims" }, 422);
+  }
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength !== size) return json({ error: "upload size mismatch" }, 413);
+  await env.INTAKE_FILES.put(key, bytes, {
+    httpMetadata: { contentType: mime },
+    customMetadata: { owner, intakeUpload: "true" },
+  });
+  return new Response(JSON.stringify({ key, uploaded: true }), {
+    status: 200,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...originHeaders },
+  });
+}
+
+async function readIntakeObject(request: Request, env: Env): Promise<Response> {
+  if (!authorized(request, env.INTAKE_QUEUE_TOKEN)) return json({ error: "unauthorized" }, 401);
+  const input = await request.json() as { object_key?: unknown; user_id?: unknown };
+  const owner = safeOwner(input.user_id);
+  const key = input.object_key;
+  if (!owner || typeof key !== "string" || !key.startsWith(`intake/${owner}/`) || key.includes("..")) {
+    return json({ error: "invalid or unauthorized object key" }, 422);
+  }
+  const object = await env.INTAKE_FILES.get(key);
+  if (!object) return json({ error: "uploaded object not found" }, 404);
+  return new Response(object.body, {
+    headers: {
+      "content-type": object.httpMetadata?.contentType || "application/pdf",
+      "content-length": String(object.size),
+      "x-intake-filename": encodeURIComponent(key.split("/").pop() || "document.pdf"),
+      "cache-control": "no-store",
+    },
+  });
+}
+
+async function deleteIntakeObject(request: Request, env: Env): Promise<Response> {
+  if (!authorized(request, env.INTAKE_QUEUE_TOKEN)) return json({ error: "unauthorized" }, 401);
+  const input = await request.json() as { object_key?: unknown; user_id?: unknown };
+  const owner = safeOwner(input.user_id);
+  const key = input.object_key;
+  if (!owner || typeof key !== "string" || !key.startsWith(`intake/${owner}/`) || key.includes("..")) {
+    return json({ error: "invalid or unauthorized object key" }, 422);
+  }
+  await env.INTAKE_FILES.delete(key);
+  return json({ deleted: true });
+}
+
+async function storePageImage(request: Request, env: Env): Promise<Response> {
+  if (!authorized(request, env.INTAKE_QUEUE_TOKEN)) return json({ error: "unauthorized" }, 401);
+  const owner = safeOwner(request.headers.get("X-Intake-User"));
+  const jobId = request.headers.get("X-Intake-Job") || "";
+  const fileIndex = Number(request.headers.get("X-Intake-File"));
+  const pageIndex = Number(request.headers.get("X-Intake-Page"));
+  if (!owner || !validUuid(jobId) || !Number.isInteger(fileIndex) || fileIndex < 0 || fileIndex > 9 ||
+      !Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= MAX_PAGES ||
+      request.headers.get("content-type") !== "image/png") return json({ error: "invalid page image metadata" }, 422);
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength < 1 || bytes.byteLength > 12 * 1024 * 1024) return json({ error: "page image too large" }, 413);
+  const key = `intake/${owner}/${jobId.replace(/-/g, "")}/pages/${fileIndex}/${pageIndex}.png`;
+  await env.INTAKE_FILES.put(key, bytes, {
+    httpMetadata: { contentType: "image/png" },
+    customMetadata: { jobId, owner, fileIndex: String(fileIndex), pageIndex: String(pageIndex) },
+  });
+  return json({ key, stored: true });
 }
 
 async function inspectAndEnqueue(
@@ -121,11 +240,28 @@ async function processPage(message: IntakePageMessage, env: Env): Promise<void> 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (request.method === "OPTIONS" && url.pathname === "/upload") {
+      return new Response(null, { status: 204, headers: corsHeaders(request) });
+    }
+    if (request.method === "PUT" && url.pathname === "/upload") {
+      try { return await uploadIntakeObject(request, env, url); }
+      catch (error) { return json({ error: error instanceof Error ? error.message : "upload failed" }, 502); }
+    }
+    if (request.method === "POST" && url.pathname === "/r2/read-intake-upload") {
+      try { return await readIntakeObject(request, env); }
+      catch (error) { return json({ error: error instanceof Error ? error.message : "read failed" }, 502); }
+    }
+    if (request.method === "POST" && url.pathname === "/r2/delete-intake-upload") {
+      try { return await deleteIntakeObject(request, env); }
+      catch (error) { return json({ error: error instanceof Error ? error.message : "delete failed" }, 502); }
+    }
+    if (request.method === "PUT" && url.pathname === "/r2/page-image") {
+      try { return await storePageImage(request, env); }
+      catch (error) { return json({ error: error instanceof Error ? error.message : "page upload failed" }, 502); }
+    }
     if (request.method === "POST" && url.pathname === "/enqueue-pdf") {
       try { return await inspectAndEnqueue(request, env); }
-      catch (error) {
-        return json({ error: error instanceof Error ? error.message : "queue request failed" }, 502);
-      }
+      catch (error) { return json({ error: error instanceof Error ? error.message : "queue request failed" }, 502); }
     }
     return json({ error: "not found" }, 404);
   },
