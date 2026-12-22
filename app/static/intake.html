@@ -381,7 +381,7 @@ async function waitForPdfOcr(objectKeys){
   if(!created.ok || !job.job_id)
     throw new Error(job.detail || "تعذر بدء مهمة استخراج PDF في الخلفية.");
   while(Date.now() - start < 12 * 60 * 1000){
-    const response = await fetch("/api/v1/cases/intake/jobs/" + encodeURIComponent(job.job_id), {
+    const response = await fetch(apiUrl("/api/v1/cases/intake/jobs/") + encodeURIComponent(job.job_id), {
       headers:auth(), cache:"no-store"
     });
     const state = await response.json().catch(()=>({}));
