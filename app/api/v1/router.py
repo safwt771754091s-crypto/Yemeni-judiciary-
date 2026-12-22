@@ -14,6 +14,7 @@ from app.api.v1.routes import (
     health,
     ingestion,
     intake,
+    intake_jobs,
     judicial_office,
     portals,
     retrieval,
@@ -34,4 +35,5 @@ api_router.include_router(workspace.router)
 api_router.include_router(ingestion.router)
 api_router.include_router(retrieval.router)
 api_router.include_router(intake.router)
+api_router.include_router(intake_jobs.router)
 api_router.include_router(cases.router)

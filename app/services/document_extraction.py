@@ -699,3 +699,38 @@ def quality_of(text: str, *, used_ocr: bool) -> str:
     if used_ocr:
         return "medium" if len(normalized) > 200 else "low"
     return "high" if len(normalized) > 80 else "low"
+
+
+def render_pdf_pages_for_queue(data: bytes, *, dpi: int = 180, max_pages: int = 100) -> list[bytes]:
+    """Render a bounded PDF into PNG page images for the Cloudflare OCR queue."""
+    try:
+        import pymupdf
+    except ImportError:  # pragma: no cover
+        import fitz as pymupdf
+    if not data or not data.startswith(b"%PDF-"):
+        raise ExtractionError("الملف ليس PDF صالحاً")
+    pdf = pymupdf.open(stream=data, filetype="pdf")
+    try:
+        if pdf.page_count < 1 or pdf.page_count > max_pages:
+            raise ExtractionError(f"عدد صفحات PDF يجب ألا يتجاوز {max_pages} صفحة للمعالجة الخلفية")
+        rendered: list[bytes] = []
+        for index in range(pdf.page_count):
+            page = pdf.load_page(index)
+            rect = page.rect
+            scale = dpi / 72
+            if rect.width <= 0 or rect.height <= 0 or rect.width * rect.height * scale * scale > _IMAGE_MAX_PIXELS:
+                raise ExtractionError(f"أبعاد الصفحة {index + 1} تتجاوز الحد الآمن للتصيير")
+            pixmap = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csRGB, alpha=False)
+            image = _pixmap_to_image(pixmap)
+            try:
+                output = io.BytesIO()
+                image.save(output, format="PNG", optimize=True)
+                payload = output.getvalue()
+            finally:
+                image.close()
+            if not payload or len(payload) > 12 * 1024 * 1024:
+                raise ExtractionError(f"حجم صورة الصفحة {index + 1} غير صالح للمعالجة")
+            rendered.append(payload)
+        return rendered
+    finally:
+        pdf.close()
