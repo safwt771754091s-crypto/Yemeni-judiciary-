@@ -4,7 +4,6 @@ export interface Env {
   INTAKE_QUEUE_TOKEN: string;
   AI: Ai;
   INTAKE_CALLBACK_URL: string;
-  VERCEL_AUTOMATION_BYPASS_SECRET?: string;
 }
 
 interface IntakePageMessage {
@@ -36,14 +35,15 @@ function validUuid(value: unknown): value is string {
 
 async function callback(env: Env, path: string, payload: unknown): Promise<void> {
   const base = env.INTAKE_CALLBACK_URL.replace(/\/$/, "");
+  const callbackHost = new URL(base).hostname;
+  if (callbackHost.endsWith(".vercel.app")) {
+    throw new Error("Intake callbacks must target the Cloudflare API, not Vercel");
+  }
   const response = await fetch(`${base}/api/v1/internal/intake-jobs${path}`, {
     method: "POST",
     headers: {
       "authorization": `Bearer ${env.INTAKE_QUEUE_TOKEN}`,
       "X-Intake-Worker-Token": env.INTAKE_QUEUE_TOKEN,
-      ...(env.VERCEL_AUTOMATION_BYPASS_SECRET
-        ? { "x-vercel-protection-bypass": env.VERCEL_AUTOMATION_BYPASS_SECRET }
-        : {}),
       "content-type": "application/json",
     },
     body: JSON.stringify(payload),
