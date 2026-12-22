@@ -57,9 +57,18 @@ def _owner_prefix(user_id: str) -> str:
 
 
 def _require_callback_token(token: str | None) -> None:
-    expected = settings.intake_callback_token or ""
     supplied = (token or "").removeprefix("Bearer ").strip()
-    if not expected or not hmac.compare_digest(supplied.encode(), expected.encode()):
+    # The Worker authenticates queue submissions and callbacks with the same
+    # preview-scoped secret. Accept the dedicated callback secret as well so
+    # deployments can rotate to separate credentials without downtime.
+    expected_tokens = {
+        value for value in (settings.intake_callback_token, settings.intake_queue_token)
+        if value
+    }
+    if not supplied or not any(
+        hmac.compare_digest(supplied.encode(), expected.encode())
+        for expected in expected_tokens
+    ):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
