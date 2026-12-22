@@ -2,8 +2,7 @@ export interface Env {
   INTAKE_QUEUE: Queue<IntakePageMessage>;
   INTAKE_FILES: R2Bucket;
   INTAKE_QUEUE_TOKEN: string;
-  OCR_SERVICE_URL: string;
-  OCR_SERVICE_TOKEN: string;
+  AI: Ai;
   INTAKE_CALLBACK_URL: string;
   INTAKE_CALLBACK_TOKEN: string;
 }
@@ -13,6 +12,7 @@ interface IntakePageMessage {
   file_index: number;
   page_index: number;
   object_key: string;
+  page_image_key: string;
 }
 
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
@@ -65,40 +65,17 @@ async function inspectAndEnqueue(
     return json({ error: "invalid job or object reference" }, 422);
   }
 
-  const object = await env.INTAKE_FILES.get(object_key);
-  if (!object) return json({ error: "uploaded object not found" }, 404);
-  if (object.size < 1 || object.size > MAX_PDF_BYTES) {
-    return json({ error: "PDF size is outside the supported range" }, 413);
+  const pageImageKeys = input.page_image_keys;
+  if (!Array.isArray(pageImageKeys) || pageImageKeys.length < 1 || pageImageKeys.length > MAX_PAGES ||
+      pageImageKeys.some((key) => typeof key !== "string" || !key.startsWith("intake/") ||
+        !key.includes("/pages/") || key.includes("..") || key.length > 512)) {
+    return json({ error: "invalid rendered page references" }, 422);
   }
-  const prefix = new Uint8Array(await object.slice(0, 5).arrayBuffer());
-  if (new TextDecoder().decode(prefix) !== "%PDF-") {
-    return json({ error: "only PDF files are accepted by the page queue" }, 415);
-  }
-
-  const pdf = await object.arrayBuffer();
-  const form = new FormData();
-  form.append("file", new Blob([pdf], { type: "application/pdf" }), "intake.pdf");
-  const infoResponse = await fetch(`${env.OCR_SERVICE_URL.replace(/\/$/, "")}/v1/pdf/info`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${env.OCR_SERVICE_TOKEN}` },
-    body: form,
-  });
-  if (!infoResponse.ok) throw new Error(`PDF inspection failed: HTTP ${infoResponse.status}`);
-  const info = await infoResponse.json() as { page_count?: number };
-  const pageCount = info.page_count;
-  if (!Number.isInteger(pageCount) || !pageCount || pageCount < 1 || pageCount > MAX_PAGES) {
-    return json({ error: "PDF page count is outside the supported range" }, 413);
-  }
-
-  await callback(env, "/register", {
-    job_id, file_index, object_key, page_count: pageCount,
-  });
-
-  const messages: IntakePageMessage[] = Array.from({ length: pageCount }, (_, page_index) => ({
-    job_id, file_index: file_index as number, page_index, object_key,
-  }));
-  await env.INTAKE_QUEUE.sendBatch(messages.map(body => ({ body })));
-  return json({ accepted: true, job_id, file_index, page_count: pageCount }, 202);
+  await callback(env, "/register", { job_id, file_index, object_key, page_count: pageImageKeys.length });
+  await env.INTAKE_QUEUE.sendBatch(pageImageKeys.map((page_image_key, page_index) => ({
+    body: { job_id, file_index: file_index as number, page_index, object_key, page_image_key },
+  })));
+  return json({ accepted: true, job_id, file_index, page_count: pageImageKeys.length }, 202);
 }
 
 async function processPage(message: IntakePageMessage, env: Env): Promise<void> {
@@ -110,29 +87,35 @@ async function processPage(message: IntakePageMessage, env: Env): Promise<void> 
     throw new Error("invalid queue message");
   }
 
-  const object = await env.INTAKE_FILES.get(message.object_key);
-  if (!object || object.size < 1 || object.size > MAX_PDF_BYTES) {
-    throw new Error("source PDF missing or outside size limit");
-  }
-  const form = new FormData();
-  form.append("file", new Blob([await object.arrayBuffer()], { type: "application/pdf" }), "intake.pdf");
-  const response = await fetch(`${env.OCR_SERVICE_URL.replace(/\/$/, "")}/v1/ocr/pdf-page?page_index=${message.page_index}`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${env.OCR_SERVICE_TOKEN}` },
-    body: form,
-  });
-  if (!response.ok) throw new Error(`page OCR failed: HTTP ${response.status}`);
-  const result = await response.json() as { text?: unknown; page_index?: number };
-  if (typeof result.text !== "string" || result.page_index !== message.page_index) {
-    throw new Error("OCR returned an invalid page result");
-  }
-
+  if (typeof message.page_image_key !== "string" ||
+      !message.page_image_key.startsWith("intake/") || !message.page_image_key.includes("/pages/") ||
+      message.page_image_key.includes("..")) throw new Error("invalid rendered page reference");
+  const object = await env.INTAKE_FILES.get(message.page_image_key);
+  if (!object || object.size < 1 || object.size > 12 * 1024 * 1024) throw new Error("rendered page image missing or too large");
+  const bytes = new Uint8Array(await object.arrayBuffer());
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  const dataUrl = "data:image/png;base64," + btoa(binary);
+  const prompt = "انسخ النص الظاهر في هذه الصفحة من مستند قضائي يمني حرفياً قدر الإمكان. حافظ على ترتيب الأسطر والأسماء والأرقام والتواريخ وأرقام المواد. لا تلخص ولا تستنتج ولا تضف نصاً غير ظاهر. ضع [غير مقروء] للأجزاء التي يتعذر تمييزها. أعد النص المستخرج فقط.";
+  const raw = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+    messages: [
+      { role: "system", content: "أنت محرك OCR دقيق للمستندات العربية. لا تخمّن النص المفقود." },
+      { role: "user", content: [
+        { type: "text", text: prompt },
+        { type: "image_url", image_url: { url: dataUrl, detail: "high" } },
+      ] },
+    ],
+    temperature: 0, max_tokens: 8192,
+    chat_template_kwargs: { enable_thinking: false },
+  } as any) as any;
+  const extracted = raw?.choices?.[0]?.message?.content ?? raw?.response ?? "";
+  if (typeof extracted !== "string" || !extracted.trim()) throw new Error("Workers AI returned an empty OCR result");
   await callback(env, "/page", {
-    job_id: message.job_id,
-    file_index: message.file_index,
-    page_index: message.page_index,
-    extracted_text: result.text,
+    job_id: message.job_id, file_index: message.file_index, page_index: message.page_index,
+    extracted_text: extracted,
   });
+  await object.delete();
 }
 
 export default {
