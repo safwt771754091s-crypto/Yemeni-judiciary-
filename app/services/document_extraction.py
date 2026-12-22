@@ -734,3 +734,42 @@ def render_pdf_pages_for_queue(data: bytes, *, dpi: int = 180, max_pages: int = 
         return rendered
     finally:
         pdf.close()
+
+
+
+def ocr_page_image_bytes(data: bytes) -> str:
+    """Transcribe one queue-rendered PNG with local Tesseract only.
+
+    This deliberately bypasses remote OCR and Gemini fallbacks: the asynchronous
+    Cloudflare intake path has one deterministic, open-source OCR engine.
+    """
+    if not settings.ocr_enabled:
+        raise ExtractionError("خدمة OCR معطّلة")
+    if not _tesseract_available():
+        raise ExtractionError("Tesseract مع ملفات اللغة العربية والإنجليزية غير جاهز")
+    from PIL import Image
+
+    try:
+        image = Image.open(io.BytesIO(data))
+        image.load()
+    except Exception as exc:
+        raise ExtractionError("صورة صفحة PDF غير صالحة") from exc
+    try:
+        width, height = image.size
+        if width <= 0 or height <= 0 or width * height > _IMAGE_MAX_PIXELS:
+            raise ExtractionError("أبعاد صورة الصفحة تتجاوز الحد الآمن")
+        if image.mode not in ("L", "RGB"):
+            converted = image.convert("RGB")
+            image.close()
+            image = converted
+        import pytesseract
+
+        text = pytesseract.image_to_string(
+            image, lang=settings.ocr_languages, config=f"--psm {settings.ocr_psm}"
+        )
+        cleaned = _clean_page_text(text)
+        if not cleaned:
+            raise ExtractionError("Tesseract لم يستخرج نصاً من الصفحة")
+        return cleaned
+    finally:
+        image.close()
