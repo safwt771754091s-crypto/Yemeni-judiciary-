@@ -60,4 +60,13 @@ async def readiness() -> dict:
         },
         "ocr": ocr_status(),
         "n8n": {"enabled": settings.n8n_enabled},
+        "security": {
+            "session_minutes": settings.access_token_expire_minutes,
+            "login_lockout_seconds": settings.login_lockout_seconds,
+            "rate_limit_auth_requests": settings.rate_limit_auth_requests,
+        },
+        "backup": {
+            "retention_days": settings.backup_retention_days,
+            "rpo_minutes": settings.backup_rpo_minutes,
+        },
     }
