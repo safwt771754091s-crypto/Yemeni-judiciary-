@@ -158,7 +158,22 @@ export default {
           page_index: message.body?.page_index,
           error: error instanceof Error ? error.message : "unknown error",
         });
-        message.retry({ delaySeconds: 60 });
+        if (message.attempts >= 5) {
+          try {
+            await callback(env, "/failed", {
+              job_id: message.body?.job_id,
+              file_index: message.body?.file_index,
+              page_index: message.body?.page_index,
+              error: error instanceof Error ? error.message : "page OCR failed",
+            });
+            message.ack();
+          } catch (callbackError) {
+            console.error("failed-page callback failed", callbackError);
+            message.retry({ delaySeconds: 120 });
+          }
+        } else {
+          message.retry({ delaySeconds: 60 });
+        }
       }
     }
   },
