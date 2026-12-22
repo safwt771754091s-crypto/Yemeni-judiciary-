@@ -18,3 +18,17 @@ jobs:
           node-version: 22
       - name: Bundle and validate Cloudflare Worker without deploying
         run: npx --yes wrangler@4 deploy --dry-run --outdir=/tmp/intake-worker-build --config=workers/intake-queue/wrangler.toml
+
+  pdf-render-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install application dependencies and pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Test PDF page rendering
+        run: python -m pytest -q tests/test_pdf_queue_rendering.py
