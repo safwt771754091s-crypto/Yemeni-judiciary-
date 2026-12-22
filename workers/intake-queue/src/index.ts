@@ -2,7 +2,6 @@ export interface Env {
   INTAKE_QUEUE: Queue<IntakePageMessage>;
   INTAKE_FILES: R2Bucket;
   INTAKE_QUEUE_TOKEN: string;
-  AI: Ai;
   INTAKE_CALLBACK_URL: string;
 }
 
@@ -277,29 +276,25 @@ async function processPage(message: IntakePageMessage, env: Env): Promise<void> 
       message.page_image_key.includes("..")) throw new Error("invalid rendered page reference");
   const object = await env.INTAKE_FILES.get(message.page_image_key);
   if (!object || object.size < 1 || object.size > 12 * 1024 * 1024) throw new Error("rendered page image missing or too large");
-  const bytes = new Uint8Array(await object.arrayBuffer());
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  const dataUrl = "data:image/png;base64," + btoa(binary);
-  const prompt = "انسخ النص الظاهر في هذه الصفحة من مستند قضائي يمني حرفياً قدر الإمكان. حافظ على ترتيب الأسطر والأسماء والأرقام والتواريخ وأرقام المواد. لا تلخص ولا تستنتج ولا تضف نصاً غير ظاهر. ضع [غير مقروء] للأجزاء التي يتعذر تمييزها. أعد النص المستخرج فقط.";
-  const raw = await (env.AI as any).run("@cf/google/gemma-4-26b-a4b-it", {
-    messages: [
-      { role: "system", content: "أنت محرك OCR دقيق للمستندات العربية. لا تخمّن النص المفقود." },
-      { role: "user", content: [
-        { type: "text", text: prompt },
-        { type: "image_url", image_url: { url: dataUrl, detail: "high" } },
-      ] },
-    ],
-    temperature: 0, max_tokens: 8192,
-    chat_template_kwargs: { enable_thinking: false },
-  } as any) as any;
-  const extracted = raw?.choices?.[0]?.message?.content ?? raw?.response ?? "";
-  if (typeof extracted !== "string" || !extracted.trim()) throw new Error("Workers AI returned an empty OCR result");
-  await callback(env, "/page", {
-    job_id: message.job_id, file_index: message.file_index, page_index: message.page_index,
-    extracted_text: extracted,
+  const bytes = await object.arrayBuffer();
+  const base = env.INTAKE_CALLBACK_URL.replace(/\\/$/, "");
+  const callbackHost = new URL(base).hostname;
+  if (callbackHost.endsWith(".vercel.app")) {
+    throw new Error("Intake OCR must run in the Cloudflare API container, not Vercel");
+  }
+  const response = await fetch(`${base}/api/v1/internal/intake-jobs/ocr`, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${env.INTAKE_QUEUE_TOKEN}`,
+      "X-Intake-Worker-Token": env.INTAKE_QUEUE_TOKEN,
+      "X-Intake-Job": message.job_id,
+      "X-Intake-File": String(message.file_index),
+      "X-Intake-Page": String(message.page_index),
+      "Content-Type": "image/png",
+    },
+    body: bytes,
   });
+  if (!response.ok) throw new Error(`Cloudflare Tesseract OCR failed: HTTP ${response.status}`);
   await env.INTAKE_FILES.delete(message.page_image_key);
 }
 
@@ -311,7 +306,7 @@ export default {
         status: "ready",
         queue_binding: Boolean(env.INTAKE_QUEUE),
         r2_binding: Boolean(env.INTAKE_FILES),
-        ai_binding: Boolean(env.AI),
+        ocr_dispatch: "cloudflare-api-tesseract",
         auth_configured: Boolean(env.INTAKE_QUEUE_TOKEN),
         callback_configured: Boolean(env.INTAKE_CALLBACK_URL),
       });
