@@ -12,9 +12,9 @@ import json
 import re
 import time
 import uuid
+from urllib.parse import quote
 
 import httpx
-from urllib.parse import quote
 
 from app.core.config import settings
 
