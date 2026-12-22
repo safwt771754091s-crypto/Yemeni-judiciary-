@@ -132,6 +132,7 @@ class Settings(BaseSettings):
     # These names intentionally do not overlap legacy AWS_* variables.
     judiciary_r2_access_key_id: str | None = None
     judiciary_r2_secret_access_key: str | None = None
+    judiciary_r2_session_token: str | None = None
     judiciary_r2_endpoint: str | None = None
     judiciary_r2_bucket: str = "yemeni-judiciary-files"
     judiciary_r2_region: str = "auto"
@@ -264,6 +265,7 @@ class Settings(BaseSettings):
     @field_validator(
         "judiciary_r2_access_key_id",
         "judiciary_r2_secret_access_key",
+        "judiciary_r2_session_token",
         "judiciary_r2_endpoint",
         "llm_api_key",
         "gemini_api_key",
