@@ -1,0 +1,27 @@
+name = "yemeni-judiciary-intake"
+main = "src/index.ts"
+compatibility_date = "2026-12-22"
+workers_dev = true
+
+[[queues.producers]]
+binding = "INTAKE_QUEUE"
+queue = "judiciary-intake-pages"
+
+[[queues.consumers]]
+queue = "judiciary-intake-pages"
+max_batch_size = 1
+max_batch_timeout = 5
+max_retries = 5
+
+[[r2_buckets]]
+binding = "INTAKE_FILES"
+bucket_name = "yemeni-judiciary-files"
+
+# Configure these as encrypted Worker secrets, never as plaintext in this file:
+# INTAKE_QUEUE_TOKEN
+# INTAKE_CALLBACK_TOKEN
+# OCR_SERVICE_TOKEN
+#
+# Non-secret variable to configure in the Worker environment:
+# OCR_SERVICE_URL
+# INTAKE_CALLBACK_URL
