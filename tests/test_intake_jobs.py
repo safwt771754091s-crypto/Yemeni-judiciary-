@@ -49,3 +49,19 @@ async def test_internal_worker_page_callback_rejects_missing_token(client):
         },
     )
     assert response.status_code == 401
+
+
+
+@pytest.mark.asyncio
+async def test_internal_tesseract_ocr_endpoint_rejects_missing_token(client):
+    response = await client.post(
+        "/api/v1/internal/intake-jobs/ocr",
+        content=b"not-an-image",
+        headers={
+            "Content-Type": "image/png",
+            "X-Intake-Job": "d7a0f85d-cbd3-4c4b-9256-c76d25e1b7a1",
+            "X-Intake-File": "0",
+            "X-Intake-Page": "0",
+        },
+    )
+    assert response.status_code == 401
