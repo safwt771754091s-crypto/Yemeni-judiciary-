@@ -1,0 +1,248 @@
+"""Owner-scoped asynchronous PDF OCR jobs and authenticated Worker callbacks."""
+from __future__ import annotations
+
+import hmac
+import re
+import uuid
+from typing import Annotated, Any
+
+import httpx
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, Field
+
+from app.api.deps import CurrentUserDep
+from app.core.config import settings
+from app.core.logging import get_logger
+from app.db.pool import database
+
+router = APIRouter(tags=["intake-jobs"])
+logger = get_logger(__name__)
+
+
+class IntakeJobCreate(BaseModel):
+    object_keys: list[str] = Field(min_length=1, max_length=10)
+
+
+class PageRegistration(BaseModel):
+    job_id: uuid.UUID
+    file_index: int = Field(ge=0, le=9)
+    object_key: str = Field(min_length=1, max_length=512)
+    page_count: int = Field(ge=1, le=100)
+
+
+class PageResult(BaseModel):
+    job_id: uuid.UUID
+    file_index: int = Field(ge=0, le=9)
+    page_index: int = Field(ge=0, le=99)
+    extracted_text: str = Field(max_length=200_000)
+
+
+class PageFailure(BaseModel):
+    job_id: uuid.UUID
+    file_index: int = Field(ge=0, le=9)
+    page_index: int = Field(ge=0, le=99)
+    error: str = Field(default="OCR failed", max_length=1000)
+
+
+def _owner_id(user: dict[str, Any]) -> str:
+    return str(user.get("id") or user.get("username") or "authenticated-user")
+
+
+def _owner_prefix(user_id: str) -> str:
+    owner = re.sub(r"[^a-zA-Z0-9_-]", "_", user_id)[:100]
+    return f"intake/{owner}/"
+
+
+def _require_callback_token(token: str | None) -> None:
+    expected = settings.intake_callback_token or ""
+    supplied = token or ""
+    if not expected or not hmac.compare_digest(supplied.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+async def _refresh_job_state(conn, job_id: uuid.UUID) -> None:
+    counts = await conn.fetchrow(
+        """
+        select count(*) filter (where status = 'completed')::int as completed,
+               count(*) filter (where status = 'failed')::int as failed,
+               count(distinct file_index)::int as registered_files
+          from intake_job_pages where job_id = $1
+        """,
+        job_id,
+    )
+    job = await conn.fetchrow(
+        "select source_file_count, total_pages from intake_jobs where id = $1 for update",
+        job_id,
+    )
+    if not job:
+        return
+    completed = int(counts["completed"] or 0)
+    failed = int(counts["failed"] or 0)
+    all_files_registered = int(counts["registered_files"] or 0) == int(job["source_file_count"])
+    all_pages_finished = completed + failed == int(job["total_pages"]) and int(job["total_pages"]) > 0
+    state = "failed" if all_pages_finished and failed else "completed" if all_pages_finished and all_files_registered else "processing"
+    if all_pages_finished and all_files_registered:
+        state = "failed" if failed else "completed"
+    await conn.execute(
+        """
+        update intake_jobs
+           set processed_pages = $2, failed_pages = $3, status = $4,
+               updated_at = now(),
+               completed_at = case when $4 in ('completed','failed') then now() else completed_at end
+         where id = $1
+        """,
+        job_id, completed, failed, state,
+    )
+
+
+@router.post("/cases/intake/jobs", status_code=202, summary="بدء استخراج PDF في مهمة خلفية")
+async def create_intake_job(payload: IntakeJobCreate, user: CurrentUserDep) -> dict[str, Any]:
+    if not settings.database_enabled:
+        raise HTTPException(status_code=503, detail="قاعدة البيانات الدائمة غير متاحة")
+    if not settings.intake_queue_worker_url or not settings.intake_queue_token:
+        raise HTTPException(status_code=503, detail="معالجة PDF الخلفية غير مهيأة بعد")
+    owner_id = _owner_id(user)
+    prefix = _owner_prefix(owner_id)
+    keys = payload.object_keys
+    if len(set(keys)) != len(keys) or any(
+        not key.startswith(prefix) or ".." in key.split("/") or not key.lower().endswith(".pdf")
+        for key in keys
+    ):
+        raise HTTPException(status_code=422, detail="مرجع ملف PDF غير صالح أو لا يخص المستخدم")
+    job_id = uuid.uuid4()
+    await database.execute(
+        """
+        insert into intake_jobs (id, owner_id, status, request_payload, source_file_count)
+        values ($1, $2, 'queued', $3::jsonb, $4)
+        """,
+        job_id, owner_id, {"object_keys": keys}, len(keys),
+    )
+    worker_url = settings.intake_queue_worker_url.rstrip("/") + "/enqueue-pdf"
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
+            for index, object_key in enumerate(keys):
+                response = await client.post(
+                    worker_url,
+                    headers={"Authorization": f"Bearer {settings.intake_queue_token}"},
+                    json={"job_id": str(job_id), "file_index": index, "object_key": object_key},
+                )
+                response.raise_for_status()
+    except Exception as exc:
+        logger.exception("Could not enqueue asynchronous PDF intake", extra={"job_id": str(job_id)})
+        await database.execute(
+            "update intake_jobs set status='failed', last_error=$2, updated_at=now(), completed_at=now() where id=$1",
+            job_id, "تعذر إرسال صفحات PDF إلى قائمة المعالجة",
+        )
+        raise HTTPException(status_code=502, detail="تعذر بدء معالجة الملف؛ لم تُحذف النسخة المرفوعة") from exc
+    await database.execute(
+        "update intake_jobs set status='processing', started_at=coalesce(started_at, now()), updated_at=now() where id=$1 and status='queued'",
+        job_id,
+    )
+    return {"job_id": str(job_id), "status": "processing", "source_file_count": len(keys)}
+
+
+@router.get("/cases/intake/jobs/{job_id}", summary="متابعة مهمة استخراج PDF")
+async def get_intake_job(job_id: uuid.UUID, user: CurrentUserDep) -> dict[str, Any]:
+    row = await database.fetchrow(
+        """
+        select id, status, source_file_count, total_pages, processed_pages, failed_pages,
+               last_error, created_at, updated_at, completed_at
+          from intake_jobs where id=$1 and owner_id=$2
+        """,
+        job_id, _owner_id(user),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="المهمة غير موجودة")
+    result = dict(row)
+    if result["status"] in {"completed", "failed"}:
+        pages = await database.fetch(
+            """
+            select file_index, page_index, status, extracted_text, last_error
+              from intake_job_pages where job_id=$1
+             order by file_index, page_index
+            """,
+            job_id,
+        )
+        result["extracted_text"] = "\n\n".join(
+            str(page["extracted_text"] or "").strip()
+            for page in pages if page["status"] == "completed" and page["extracted_text"]
+        )
+        result["page_errors"] = [
+            {"file_index": p["file_index"], "page_index": p["page_index"], "error": p["last_error"]}
+            for p in pages if p["status"] == "failed"
+        ]
+    return result
+
+
+@router.post("/internal/intake-jobs/register", include_in_schema=False)
+async def register_job_pages(
+    payload: PageRegistration,
+    x_intake_worker_token: Annotated[str | None, Header(alias="X-Intake-Worker-Token")] = None,
+) -> dict[str, bool]:
+    _require_callback_token(x_intake_worker_token)
+    async with database.transaction() as conn:
+        job = await conn.fetchrow(
+            "select request_payload, source_file_count from intake_jobs where id=$1 for update",
+            payload.job_id,
+        )
+        if not job or payload.file_index >= int(job["source_file_count"]):
+            raise HTTPException(status_code=404, detail="Job not found")
+        keys = (job["request_payload"] or {}).get("object_keys", [])
+        if payload.file_index >= len(keys) or keys[payload.file_index] != payload.object_key:
+            raise HTTPException(status_code=403, detail="Object does not belong to this job")
+        for page_index in range(payload.page_count):
+            await conn.execute(
+                """
+                insert into intake_job_pages (job_id, file_index, page_index, object_key)
+                values ($1,$2,$3,$4) on conflict (job_id,file_index,page_index) do nothing
+                """,
+                payload.job_id, payload.file_index, page_index, payload.object_key,
+            )
+        await conn.execute(
+            "update intake_jobs set total_pages=(select count(*) from intake_job_pages where job_id=$1), status='processing', updated_at=now() where id=$1",
+            payload.job_id,
+        )
+    return {"accepted": True}
+
+
+@router.post("/internal/intake-jobs/page", include_in_schema=False)
+async def store_job_page(
+    payload: PageResult,
+    x_intake_worker_token: Annotated[str | None, Header(alias="X-Intake-Worker-Token")] = None,
+) -> dict[str, bool]:
+    _require_callback_token(x_intake_worker_token)
+    async with database.transaction() as conn:
+        updated = await conn.execute(
+            """
+            update intake_job_pages
+               set status='completed', extracted_text=$4, last_error=null,
+                   completed_at=now(), updated_at=now()
+             where job_id=$1 and file_index=$2 and page_index=$3
+            """,
+            payload.job_id, payload.file_index, payload.page_index, payload.extracted_text,
+        )
+        if updated.endswith(" 0"):
+            raise HTTPException(status_code=404, detail="Page task not found")
+        await _refresh_job_state(conn, payload.job_id)
+    return {"accepted": True}
+
+
+@router.post("/internal/intake-jobs/failed", include_in_schema=False)
+async def fail_job_page(
+    payload: PageFailure,
+    x_intake_worker_token: Annotated[str | None, Header(alias="X-Intake-Worker-Token")] = None,
+) -> dict[str, bool]:
+    _require_callback_token(x_intake_worker_token)
+    async with database.transaction() as conn:
+        updated = await conn.execute(
+            """
+            update intake_job_pages
+               set status='failed', last_error=$4, updated_at=now()
+             where job_id=$1 and file_index=$2 and page_index=$3
+            """,
+            payload.job_id, payload.file_index, payload.page_index, payload.error[:1000],
+        )
+        if updated.endswith(" 0"):
+            raise HTTPException(status_code=404, detail="Page task not found")
+        await _refresh_job_state(conn, payload.job_id)
+    return {"accepted": True}
