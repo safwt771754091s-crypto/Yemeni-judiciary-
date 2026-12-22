@@ -4,6 +4,7 @@ export interface Env {
   INTAKE_QUEUE_TOKEN: string;
   AI: Ai;
   INTAKE_CALLBACK_URL: string;
+  VERCEL_AUTOMATION_BYPASS_SECRET?: string;
 }
 
 interface IntakePageMessage {
@@ -40,6 +41,9 @@ async function callback(env: Env, path: string, payload: unknown): Promise<void>
     headers: {
       "authorization": `Bearer ${env.INTAKE_QUEUE_TOKEN}`,
       "X-Intake-Worker-Token": env.INTAKE_QUEUE_TOKEN,
+      ...(env.VERCEL_AUTOMATION_BYPASS_SECRET
+        ? { "x-vercel-protection-bypass": env.VERCEL_AUTOMATION_BYPASS_SECRET }
+        : {}),
       "content-type": "application/json",
     },
     body: JSON.stringify(payload),
