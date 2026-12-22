@@ -25,3 +25,7 @@ bucket_name = "yemeni-judiciary-files"
 # Non-secret variable to configure in the Worker environment:
 # OCR_SERVICE_URL
 # INTAKE_CALLBACK_URL
+
+
+[ai]
+binding = "AI"
