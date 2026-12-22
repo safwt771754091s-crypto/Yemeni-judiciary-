@@ -54,7 +54,8 @@ async function callback(env: Env, path: string, payload: unknown): Promise<void>
 
 function corsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("origin") || "";
-  const allowed = origin === "https://yemeni-judiciary-staging.vercel.app" ||
+  const allowed = origin === "https://yemeni-judiciary.vercel.app" ||
+    origin === "https://yemeni-judiciary-staging.vercel.app" ||
     (origin.startsWith("https://yemeni-judiciary-staging-") && origin.endsWith(".vercel.app"));
   return allowed ? {
     "access-control-allow-origin": origin,
@@ -96,7 +97,9 @@ function safeOwner(value: unknown): string {
 async function uploadIntakeObject(request: Request, env: Env, url: URL): Promise<Response> {
   const originHeaders = corsHeaders(request);
   const claims = await verifyUploadToken(url.searchParams.get("token") || "", env.INTAKE_QUEUE_TOKEN);
-  if (!claims) return json({ error: "invalid or expired upload authorization" }, 401);
+  if (!claims) return new Response(JSON.stringify({ error: "invalid or expired upload authorization" }), {
+    status: 401, headers: { "content-type": "application/json; charset=utf-8", ...originHeaders },
+  });
   const owner = safeOwner(claims.owner);
   const key = claims.key;
   const size = Number(claims.size);
@@ -106,10 +109,14 @@ async function uploadIntakeObject(request: Request, env: Env, url: URL): Promise
       key.includes("..") || !Number.isInteger(size) || size < 1 || size > 25 * 1024 * 1024 ||
       !Number.isInteger(expires) || expires < Math.floor(Date.now() / 1000) ||
       typeof mime !== "string" || request.headers.get("content-type") !== mime) {
-    return json({ error: "invalid upload claims" }, 422);
+    return new Response(JSON.stringify({ error: "invalid upload claims" }), {
+      status: 422, headers: { "content-type": "application/json; charset=utf-8", ...originHeaders },
+    });
   }
   const bytes = await request.arrayBuffer();
-  if (bytes.byteLength !== size) return json({ error: "upload size mismatch" }, 413);
+  if (bytes.byteLength !== size) return new Response(JSON.stringify({ error: "upload size mismatch" }), {
+    status: 413, headers: { "content-type": "application/json; charset=utf-8", ...originHeaders },
+  });
   await env.INTAKE_FILES.put(key, bytes, {
     httpMetadata: { contentType: mime },
     customMetadata: { owner, intakeUpload: "true" },
