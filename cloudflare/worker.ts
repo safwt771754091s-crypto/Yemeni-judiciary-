@@ -65,7 +65,7 @@ export class JudiciaryApiContainer extends DurableObject<Env> {
       const env = this.env;
       container.start({
         image: container.images.base,
-        instance: "lite",
+        instance: "standard-1",
         enableInternet: true,
         env: {
           PORT: String(PORT),
