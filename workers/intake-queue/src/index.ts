@@ -15,7 +15,6 @@ interface IntakePageMessage {
   page_image_key: string;
 }
 
-const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const MAX_PAGES = 100;
 
 function json(body: unknown, status = 200): Response {
