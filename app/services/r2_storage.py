@@ -67,18 +67,32 @@ def upload_case_document(
     safe_name = re.sub(r"[^\w. -]", "_", filename).strip(" .")[:180] or "document"
     digest = hashlib.sha256(payload).hexdigest()
     key = f"cases/{case_uuid}/evidence/{uuid.uuid4().hex}/{safe_name}"
-    _client().put_object(
-        Bucket=settings.judiciary_r2_bucket,
-        Key=key,
-        Body=payload,
-        ContentLength=len(payload),
-        ContentType=content_type or "application/octet-stream",
-        Metadata={
-            "case-id": str(case_uuid),
-            "uploaded-by": user_uuid[:128],
-            "sha256": digest,
-        },
-    )
+    worker = _intake_worker_base()
+    if worker:
+        response = httpx.put(
+            f"{worker}/r2/case-document",
+            headers={
+                **_intake_worker_headers(),
+                "X-Case-Id": str(case_uuid),
+                "X-Intake-User": user_uuid[:128],
+                "X-Case-Filename": safe_name,
+                "X-File-Sha256": digest,
+                "Content-Type": content_type or "application/octet-stream",
+            },
+            content=payload,
+            timeout=httpx.Timeout(60.0, connect=10.0),
+        )
+        response.raise_for_status()
+        key = response.json()["key"]
+    else:
+        _client().put_object(
+            Bucket=settings.judiciary_r2_bucket,
+            Key=key,
+            Body=payload,
+            ContentLength=len(payload),
+            ContentType=content_type or "application/octet-stream",
+            Metadata={"case-id": str(case_uuid), "uploaded-by": user_uuid[:128], "sha256": digest},
+        )
     return {"key": key, "sha256": digest, "size": len(payload)}
 
 
@@ -96,6 +110,16 @@ def delete_case_document(*, object_key: str) -> None:
         )
         response.raise_for_status()
     else:
+        worker = _intake_worker_base()
+    if worker:
+        response = httpx.post(
+            f"{worker}/r2/delete-case-document",
+            headers=_intake_worker_headers(),
+            json={"object_key": object_key},
+            timeout=httpx.Timeout(20.0, connect=5.0),
+        )
+        response.raise_for_status()
+    else:
         _client().delete_object(Bucket=settings.judiciary_r2_bucket, Key=object_key)
 
 
@@ -108,23 +132,30 @@ def create_case_document_download_url(
     ttl = expires_seconds or settings.judiciary_r2_presign_ttl_seconds
     ttl = max(60, min(int(ttl), 900))
     disposition = "attachment; filename*=UTF-8''" + quote(filename, safe="")
+    worker = _intake_worker_base()
+    if worker:
+        claims = {"key": object_key, "filename": filename[:240], "exp": int(time.time()) + ttl}
+        encoded = base64.urlsafe_b64encode(json.dumps(claims, separators=(",", ":")).encode()).decode().rstrip("=")
+        signature = hmac.new((settings.intake_queue_token or "").encode(), encoded.encode(), hashlib.sha256).digest()
+        signed = encoded + "." + base64.urlsafe_b64encode(signature).decode().rstrip("=")
+        return f"{worker}/download?token={signed}"
     return _client().generate_presigned_url(
         "get_object",
-        Params={
-            "Bucket": settings.judiciary_r2_bucket,
-            "Key": object_key,
-            "ResponseContentDisposition": disposition,
-        },
+        Params={"Bucket": settings.judiciary_r2_bucket, "Key": object_key,
+                "ResponseContentDisposition": disposition},
         ExpiresIn=ttl,
     )
 
 
 def r2_is_configured() -> bool:
     return bool(
-        settings.judiciary_r2_access_key_id
-        and settings.judiciary_r2_secret_access_key
-        and settings.judiciary_r2_endpoint
-        and settings.judiciary_r2_bucket
+        _intake_worker_base()
+        or (
+            settings.judiciary_r2_access_key_id
+            and settings.judiciary_r2_secret_access_key
+            and settings.judiciary_r2_endpoint
+            and settings.judiciary_r2_bucket
+        )
     )
 
 
