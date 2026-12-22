@@ -71,6 +71,9 @@ async def _intake_worker_status() -> dict:
 async def readiness() -> dict:
     db_ok = await database.healthy()
     intake_worker = await _intake_worker_status()
+    ocr = ocr_status()
+    ocr["async_provider"] = "cloudflare-workers-ai" if intake_worker.get("available") and intake_worker.get("ai_binding") else None
+    ocr["async_available"] = bool(intake_worker.get("available") and intake_worker.get("ai_binding"))
     dependencies_ok = (db_ok or not settings.database_enabled) and (intake_worker["available"] or not intake_worker["configured"])
     return {
         "status": "ready" if dependencies_ok else "degraded",
@@ -87,7 +90,7 @@ async def readiness() -> dict:
             "vector_weight": settings.vector_weight,
             "keyword_weight": settings.keyword_weight,
         },
-        "ocr": ocr_status(),
+        "ocr": ocr,
         "intake_queue": intake_worker,
         "n8n": {"enabled": settings.n8n_enabled},
     }
