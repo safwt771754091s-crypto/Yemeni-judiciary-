@@ -157,6 +157,11 @@ class Settings(BaseSettings):
     ocr_service_timeout_seconds: float = 25.0
     # Prefer the private local vision OCR worker over API-container Tesseract.
     ocr_remote_primary: bool = False
+
+    # --- asynchronous PDF intake worker ---
+    intake_queue_worker_url: str | None = None
+    intake_queue_token: str | None = None
+    intake_callback_token: str | None = None
     # A PDF page whose embedded text layer yields fewer characters than this is
     # re-read with OCR (typical of scanned filings).
     pdf_text_min_chars: int = 80
@@ -264,6 +269,9 @@ class Settings(BaseSettings):
         "gemini_api_key",
         "ocr_service_url",
         "ocr_service_token",
+        "intake_queue_worker_url",
+        "intake_queue_token",
+        "intake_callback_token",
         "n8n_hmac_secret",
         "owner_email",
         "app_base_url",
