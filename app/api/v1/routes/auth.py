@@ -11,13 +11,14 @@ DELETE /auth/users/{id} - delete a user
 from __future__ import annotations
 
 import secrets
+from contextlib import suppress
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 
 from app.api.deps import AuthDep, CurrentUserDep, require_permission
-from app.api.pages import clear_session_cookie, set_session_cookie
+from app.api.pages import SESSION_COOKIE, clear_session_cookie, set_session_cookie
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.permissions import (
@@ -140,7 +141,14 @@ async def login(payload: LoginRequest, auth: AuthDep, response: Response) -> Tok
     summary="تسجيل الخروج",
     description="يحذف ملف الارتباط (cookie) الخاص بالجلسة.",
 )
-async def logout(response: Response) -> None:
+async def logout(request: Request, response: Response, auth: AuthDep) -> None:
+    token = request.cookies.get(SESSION_COOKIE, "")
+    authorization = request.headers.get("authorization", "")
+    if not token and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+    if token:
+        with suppress(Exception):
+            await auth.revoke_token(token)
     clear_session_cookie(response)
 
 

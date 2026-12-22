@@ -18,6 +18,8 @@ from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
+from app.core.metrics import metrics
+from app.core.rate_limit import rate_limiter
 from app.db.migrations import apply_migrations
 from app.db.pool import database
 from app.db.user_repository import section_repository
@@ -200,6 +202,65 @@ def create_app() -> FastAPI:
     app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     @app.middleware("http")
+    async def add_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
+        if settings.is_production:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+            response.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; frame-ancestors 'none'; "
+                "base-uri 'self'; form-action 'self'; "
+                "script-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline'",
+            )
+        return response
+
+    @app.middleware("http")
+    async def enforce_rate_limits(request: Request, call_next):
+        if request.method == "OPTIONS":
+            return await call_next(request)
+        forwarded = request.headers.get("x-forwarded-for", "")
+        client_ip = forwarded.split(",", 1)[0].strip() if forwarded else (
+            request.client.host if request.client else "unknown"
+        )
+        is_auth = request.url.path.startswith(f"{settings.api_prefix}/auth/")
+        limit = (
+            settings.rate_limit_auth_requests
+            if is_auth
+            else settings.rate_limit_requests
+        )
+        window = (
+            settings.rate_limit_auth_window_seconds
+            if is_auth
+            else settings.rate_limit_window_seconds
+        )
+        key = f"{client_ip}:{request.url.path}"
+        if not rate_limiter.allow(key, limit=limit, window_seconds=window):
+            retry_after = rate_limiter.retry_after(key, window_seconds=window)
+            return Response(
+                content='{"error":{"message":"تم تجاوز الحد المسموح للطلبات"}}',
+                status_code=429,
+                media_type="application/json",
+                headers={"Retry-After": str(retry_after)},
+            )
+        return await call_next(request)
+
+    @app.middleware("http")
+    async def observe_metrics(request: Request, call_next):
+        started = time.perf_counter()
+        response = await call_next(request)
+        metrics.observe(response.status_code, time.perf_counter() - started)
+        return response
+
+    @app.middleware("http")
     async def add_timing_header(request: Request, call_next):
         started = time.perf_counter()
         response = await call_next(request)
@@ -273,6 +334,13 @@ def create_app() -> FastAPI:
                 media_type="application/javascript",
                 headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
             )
+
+    @app.get("/metrics", include_in_schema=False)
+    async def prometheus_metrics() -> Response:
+        return Response(
+            content=metrics.render(),
+            media_type="text/plain; version=0.0.4",
+        )
 
     @app.get("/", tags=["root"], summary="واجهة المنصة")
     async def root():

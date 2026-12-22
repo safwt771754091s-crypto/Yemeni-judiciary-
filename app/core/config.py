@@ -171,7 +171,18 @@ class Settings(BaseSettings):
     # only usable for local development.
     jwt_secret: str = "dev-insecure-change-me-in-production"
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 720
+    #: Keep sessions short and rotation-friendly. A 12-hour bearer token was too
+    #: long-lived for a stolen judicial account.
+    access_token_expire_minutes: int = 60
+    backup_retention_days: int = 30
+    backup_rpo_minutes: int = 60
+    login_max_attempts: int = 5
+    login_window_seconds: int = 600
+    login_lockout_seconds: int = 900
+    rate_limit_requests: int = 120
+    rate_limit_window_seconds: int = 60
+    rate_limit_auth_requests: int = 20
+    rate_limit_auth_window_seconds: int = 60
     # The platform owner, seeded on startup if the users table is empty.
     owner_username: str = "owner"
     # No default. In production this MUST come from OWNER_PASSWORD; the seed is
@@ -422,6 +433,40 @@ class Settings(BaseSettings):
                 probe()
             except RuntimeError as exc:
                 problems.append(f"{label}: {exc}")
+        if not self.database_enabled:
+            problems.append(
+                "DATABASE_URL/NEON_DATABASE_URL: production requires a durable PostgreSQL database"
+            )
+        if self.llm_provider == "mock":
+            problems.append("LLM_PROVIDER: production requires a real hosted or compatible LLM")
+        if self.embedding_provider == "hash":
+            problems.append(
+                "EMBEDDING_PROVIDER: production requires OpenAI-compatible embeddings"
+            )
+        if self.mail_provider == "console":
+            problems.append(
+                "MAIL_PROVIDER: production requires smtp or resend; console mail does not deliver"
+            )
+        if self.mail_provider == "smtp" and not self.smtp_host:
+            problems.append("SMTP_HOST: required by the smtp mail provider")
+        if self.mail_provider == "resend" and not self.resend_api_key:
+            problems.append("RESEND_API_KEY: required by the resend mail provider")
+        if self.llm_provider in {"openai", "anthropic", "openai_compatible", "gemini"}:
+            if self.llm_provider == "gemini" and not (self.gemini_api_key or self.llm_api_key):
+                problems.append("GEMINI_API_KEY: required by the gemini LLM provider")
+            elif self.llm_provider != "gemini" and not self.llm_api_key:
+                problems.append("LLM_API_KEY: required by the configured real LLM provider")
+        if self.embedding_provider == "openai" and not self.llm_api_key:
+            problems.append("LLM_API_KEY: required by the OpenAI embedding provider")
+        if self.require_email_verification is not True:
+            problems.append(
+                "REQUIRE_EMAIL_VERIFICATION: production requires verified accounts"
+            )
+        if self.allow_self_signup:
+            problems.append(
+                "ALLOW_SELF_SIGNUP: disable public self-service registration in production "
+                "unless it is explicitly approved"
+            )
         if problems:
             raise RuntimeError(
                 "unsafe production configuration — refusing to start: "

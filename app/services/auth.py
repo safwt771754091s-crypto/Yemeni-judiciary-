@@ -5,6 +5,7 @@ verifying access tokens, and answering permission questions for a user.
 """
 from __future__ import annotations
 
+import time
 import uuid
 from typing import Any
 
@@ -19,6 +20,7 @@ from app.core.errors import (
 from app.core.logging import get_logger
 from app.core.permissions import Role, has_permission, permissions_for
 from app.core.security import decode_token, encode_token, verify_password
+from app.db.pool import database
 from app.db.user_repository import UserRepository, user_repository
 from app.services.account import account_service
 
@@ -81,6 +83,37 @@ DEFAULT_SECTIONS: list[dict[str, Any]] = [
 class AuthService:
     def __init__(self, users: UserRepository | None = None) -> None:
         self.users = users or user_repository
+        self._failed_logins: dict[str, list[float]] = {}
+        self._login_locked_until: dict[str, float] = {}
+        self._revoked_jtis: dict[str, float] = {}
+
+    def reset_security_state(self) -> None:
+        """Clear transient security state (used by test fixtures and restarts)."""
+        self._failed_logins.clear()
+        self._login_locked_until.clear()
+        self._revoked_jtis.clear()
+
+    def _login_is_locked(self, username: str) -> bool:
+        until = self._login_locked_until.get(username.lower())
+        return until is not None and time.monotonic() < until
+
+    def _record_failed_login(self, username: str) -> None:
+        key = username.strip().lower()
+        now = time.monotonic()
+        attempts = [
+            timestamp
+            for timestamp in self._failed_logins.get(key, [])
+            if now - timestamp < settings.login_window_seconds
+        ]
+        attempts.append(now)
+        self._failed_logins[key] = attempts
+        if len(attempts) >= settings.login_max_attempts:
+            self._login_locked_until[key] = now + settings.login_lockout_seconds
+
+    def _clear_failed_login(self, username: str) -> None:
+        key = username.strip().lower()
+        self._failed_logins.pop(key, None)
+        self._login_locked_until.pop(key, None)
 
     # -- bootstrap ---------------------------------------------------------
     def owner_id(self) -> uuid.UUID:
@@ -123,13 +156,17 @@ class AuthService:
         ``username`` may be a username or, when ``ALLOW_EMAIL_LOGIN`` is on, an
         email address.
         """
+        if self._login_is_locked(username):
+            raise ForbiddenError("تم قفل الحساب مؤقتاً بسبب محاولات دخول متكررة")
         user = await account_service.find_by_login(username)
         if user is None or not verify_password(password, user.get("password_hash", "")):
+            self._record_failed_login(username)
             # Same message for unknown user and wrong password: no enumeration.
             raise UnauthorizedError("اسم المستخدم أو كلمة المرور غير صحيحة")
         if not user.get("is_active", True):
             raise ForbiddenError("هذا الحساب معطّل، يرجى مراجعة مالك المنصة")
         account_service.enforce_verification(user)
+        self._clear_failed_login(username)
         await self.users.touch_login(user["id"])
         return user
 
@@ -187,12 +224,40 @@ class AuthService:
     async def user_from_token(self, token: str) -> dict[str, Any]:
         """Resolve a bearer token to the current (active) user."""
         claims = decode_token(token, settings.auth_secret)
+        jti = str(claims.get("jti", ""))
+        if jti and settings.database_enabled:
+            revoked = await database.fetchval(
+                "select 1 from revoked_sessions where jti = $1 and expires_at > now()",
+                jti,
+            )
+            if revoked:
+                raise UnauthorizedError("تم إبطال رمز الدخول، يرجى تسجيل الدخول مجدداً")
+        revoked_until = self._revoked_jtis.get(jti)
+        if revoked_until is not None:
+            if time.time() < revoked_until:
+                raise UnauthorizedError("تم إبطال رمز الدخول، يرجى تسجيل الدخول مجدداً")
+            self._revoked_jtis.pop(jti, None)
         user = await self.users.get(claims.get("sub", ""))
         if user is None:
             raise UnauthorizedError("الحساب المرتبط برمز الدخول غير موجود")
         if not user.get("is_active", True):
             raise ForbiddenError("هذا الحساب معطّل")
         return user
+
+    async def revoke_token(self, token: str) -> None:
+        """Invalidate one issued bearer token (used by the logout endpoint)."""
+        claims = decode_token(token, settings.auth_secret)
+        jti = str(claims.get("jti", ""))
+        if jti:
+            self._revoked_jtis[jti] = float(claims.get("exp", time.time()))
+            if settings.database_enabled:
+                await database.execute(
+                    "insert into revoked_sessions (jti, expires_at) "
+                    "values ($1, to_timestamp($2)) "
+                    "on conflict (jti) do update set expires_at = excluded.expires_at",
+                    jti,
+                    float(claims.get("exp", time.time())),
+                )
 
     # -- authorization -----------------------------------------------------
     @staticmethod

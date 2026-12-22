@@ -57,6 +57,7 @@ os.environ["LLM_RETRY_BASE_DELAY_SECONDS"] = "0"
 # safe here.
 socket.setdefaulttimeout(10.0)
 
+from app.core.rate_limit import rate_limiter
 from app.db.court_repository import court_repository
 from app.db.repositories import case_repository
 from app.db.user_repository import (
@@ -67,6 +68,7 @@ from app.db.user_repository import (
 from app.db.vector_store import legal_document_admin_repository, reset_vector_store
 from app.db.workspace_repository import workspace_repository
 from app.schemas.legal import IngestTextRequest, LegalDocumentCreate
+from app.services.auth import auth_service
 from app.services.ingestion import ingestion_service
 
 SAMPLE = ROOT / "app/data/samples/yemeni_laws_excerpt.json"
@@ -91,6 +93,8 @@ async def clean_state():
     legal_document_admin_repository.reset()
     workspace_repository.reset()
     court_repository.reset()
+    auth_service.reset_security_state()
+    rate_limiter.reset()
     yield
 
 
