@@ -1,9 +1,8 @@
 # Asynchronous PDF intake worker
 
-This Worker is the Cloudflare page-OCR consumer for the judiciary platform. It uses
-Cloudflare Queues, the private R2 bucket, and Workers AI. It must call the Cloudflare
-FastAPI Container API for job registration and page-result persistence. It must never
-call Vercel.
+This Worker dispatches page tasks from Cloudflare Queues and private R2 to the
+Cloudflare FastAPI Container. Arabic OCR runs locally with Tesseract inside that
+container; the Worker does not call Workers AI or Vercel.
 
 ## Required encrypted Worker secret
 
@@ -19,7 +18,7 @@ call Vercel.
 
 - R2 bucket `yemeni-judiciary-files` as `INTAKE_FILES`.
 - Queue `judiciary-intake-pages` as producer and consumer `INTAKE_QUEUE`.
-- Workers AI binding `AI` for Arabic page OCR.
+- No AI binding is required. Tesseract and Arabic language data are installed in the API Container.
 
 ## Data flow
 
@@ -30,13 +29,14 @@ call Vercel.
    those images in R2, and submits page references to this Worker.
 4. This Worker registers the job with the Cloudflare API and sends page messages to
    `judiciary-intake-pages`.
-5. Queue messages are OCR'd with Workers AI. Extracted text is sent back to the Cloudflare
-   API Container and persisted in Neon PostgreSQL.
+5. The queue Worker fetches each PNG from R2 and posts it to the authenticated
+   `/api/v1/internal/intake-jobs/ocr` endpoint. Tesseract runs in the Cloudflare API
+   Container; the endpoint persists extracted text and page/job state in Neon PostgreSQL.
 6. The browser polls the Cloudflare API for job status and extracted text.
 
 ## Deployment safety
 
-The currently deployed Worker already has the queue, R2, and AI bindings. Do not create a
-second queue or replace its production bindings. Deploy source changes only after the API
-Container is healthy, then update `INTAKE_CALLBACK_URL` to the Cloudflare API host and
-verify a complete Arabic scanned-PDF round trip.
+The currently deployed Worker has queue and R2 bindings. The source no longer requires an
+AI binding. Do not create a second queue or change production bindings during branch work.
+Deploy source changes only after the API Container is healthy, then verify a complete
+Arabic scanned-PDF round trip.
