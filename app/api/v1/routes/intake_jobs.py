@@ -7,7 +7,7 @@ import uuid
 from typing import Annotated, Any
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -15,7 +15,7 @@ from app.api.deps import CurrentUserDep
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.pool import database
-from app.services.document_extraction import render_pdf_pages_for_queue
+from app.services.document_extraction import ocr_page_image_bytes, render_pdf_pages_for_queue
 from app.services.r2_storage import read_intake_upload, upload_intake_page_image
 
 router = APIRouter(tags=["intake-jobs"])
@@ -238,6 +238,57 @@ async def register_job_pages(
             payload.job_id,
         )
     return {"accepted": True}
+
+
+@router.post("/internal/intake-jobs/ocr", include_in_schema=False)
+async def ocr_job_page(
+    request: Request,
+    x_intake_worker_token: Annotated[str | None, Header(alias="X-Intake-Worker-Token")] = None,
+    x_intake_job: Annotated[str | None, Header(alias="X-Intake-Job")] = None,
+    x_intake_file: Annotated[str | None, Header(alias="X-Intake-File")] = None,
+    x_intake_page: Annotated[str | None, Header(alias="X-Intake-Page")] = None,
+) -> dict[str, bool]:
+    """Run Arabic Tesseract OCR inside the Cloudflare API container."""
+    _require_callback_token(x_intake_worker_token)
+    try:
+        job_id = uuid.UUID(str(x_intake_job))
+        file_index = int(str(x_intake_file))
+        page_index = int(str(x_intake_page))
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="Invalid page identity") from None
+    if not 0 <= file_index <= 9 or not 0 <= page_index <= 99:
+        raise HTTPException(status_code=422, detail="Page identity is out of range")
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
+    if content_type != "image/png":
+        raise HTTPException(status_code=415, detail="OCR page must be PNG")
+    image_bytes = await request.body()
+    if not image_bytes or len(image_bytes) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="OCR page image is empty or too large")
+    exists = await database.fetchrow(
+        "select status from intake_job_pages where job_id=$1 and file_index=$2 and page_index=$3",
+        job_id, file_index, page_index,
+    )
+    if not exists:
+        raise HTTPException(status_code=404, detail="Page task not registered")
+    try:
+        extracted = await run_in_threadpool(ocr_page_image_bytes, image_bytes)
+    except Exception as exc:
+        logger.warning(
+            "Cloudflare container Tesseract OCR failed",
+            extra={"job_id": str(job_id), "file_index": file_index, "page_index": page_index,
+                   "error": " ".join(str(exc).split())[:300]},
+        )
+        raise HTTPException(status_code=503, detail="Arabic Tesseract OCR failed") from None
+    async with database.transaction() as conn:
+        await conn.execute(
+            """update intake_job_pages
+                  set status='completed', extracted_text=$4, last_error=null,
+                      completed_at=now(), updated_at=now()
+                where job_id=$1 and file_index=$2 and page_index=$3""",
+            job_id, file_index, page_index, extracted,
+        )
+        await _refresh_job_state(conn, job_id)
+    return {"accepted": True, "ocr_engine": "tesseract"}
 
 
 @router.post("/internal/intake-jobs/page", include_in_schema=False)
