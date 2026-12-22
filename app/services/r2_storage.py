@@ -103,24 +103,14 @@ def delete_case_document(*, object_key: str) -> None:
     worker = _intake_worker_base()
     if worker:
         response = httpx.post(
-            f"{worker}/r2/delete-intake-upload",
-            headers=_intake_worker_headers(),
-            json={"object_key": object_key, "user_id": owner},
-            timeout=httpx.Timeout(20.0, connect=5.0),
-        )
-        response.raise_for_status()
-    else:
-        worker = _intake_worker_base()
-    if worker:
-        response = httpx.post(
             f"{worker}/r2/delete-case-document",
             headers=_intake_worker_headers(),
             json={"object_key": object_key},
             timeout=httpx.Timeout(20.0, connect=5.0),
         )
         response.raise_for_status()
-    else:
-        _client().delete_object(Bucket=settings.judiciary_r2_bucket, Key=object_key)
+        return
+    _client().delete_object(Bucket=settings.judiciary_r2_bucket, Key=object_key)
 
 
 def create_case_document_download_url(
