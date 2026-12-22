@@ -34,6 +34,7 @@ def _client():
         endpoint_url=settings.judiciary_r2_endpoint,
         aws_access_key_id=settings.judiciary_r2_access_key_id,
         aws_secret_access_key=settings.judiciary_r2_secret_access_key,
+        aws_session_token=settings.judiciary_r2_session_token,
         region_name=settings.judiciary_r2_region,
         config=Config(
             signature_version="s3v4",
