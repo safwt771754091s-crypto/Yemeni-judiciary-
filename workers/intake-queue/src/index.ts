@@ -41,6 +41,7 @@ async function callback(env: Env, path: string, payload: unknown): Promise<void>
     method: "POST",
     headers: {
       "authorization": `Bearer ${env.INTAKE_CALLBACK_TOKEN}`,
+      "X-Intake-Worker-Token": env.INTAKE_CALLBACK_TOKEN,
       "content-type": "application/json",
     },
     body: JSON.stringify(payload),
