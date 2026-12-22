@@ -151,3 +151,20 @@ def delete_intake_upload(*, object_key: str, user_id: str) -> None:
         raise ValueError("Invalid intake object key")
     _client().delete_object(Bucket=settings.judiciary_r2_bucket, Key=object_key)
 
+
+
+def upload_intake_page_image(*, user_id: str, job_id: str, file_index: int, page_index: int, payload: bytes) -> str:
+    """Store one rendered PDF page privately for the Cloudflare queue consumer."""
+    if not payload or len(payload) > 12 * 1024 * 1024:
+        raise ValueError("Invalid rendered page image")
+    job_uuid = uuid.UUID(str(job_id))
+    owner = re.sub(r"[^a-zA-Z0-9_-]", "_", str(user_id))[:100]
+    if not owner or file_index < 0 or file_index > 9 or page_index < 0 or page_index > 99:
+        raise ValueError("Invalid intake page identity")
+    key = f"intake/{owner}/{job_uuid.hex}/pages/{file_index}/{page_index}.png"
+    _client().put_object(
+        Bucket=settings.judiciary_r2_bucket, Key=key, Body=payload,
+        ContentLength=len(payload), ContentType="image/png",
+        Metadata={"job-id": str(job_uuid), "file-index": str(file_index), "page-index": str(page_index)},
+    )
+    return key
