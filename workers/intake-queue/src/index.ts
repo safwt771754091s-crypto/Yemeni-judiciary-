@@ -55,7 +55,7 @@ async function inspectAndEnqueue(
 ): Promise<Response> {
   if (!authorized(request, env.INTAKE_QUEUE_TOKEN)) return json({ error: "unauthorized" }, 401);
 
-  let input: { job_id?: unknown; file_index?: unknown; object_key?: unknown };
+  let input: { job_id?: unknown; file_index?: unknown; object_key?: unknown; page_image_keys?: unknown };
   try { input = await request.json(); } catch { return json({ error: "invalid JSON" }, 400); }
 
   const { job_id, file_index, object_key } = input;
@@ -66,9 +66,10 @@ async function inspectAndEnqueue(
   }
 
   const pageImageKeys = input.page_image_keys;
+  const expectedPagePrefix = `intake/${object_key.split("/")[1]}/${job_id.replace(/-/g, "")}/pages/${file_index}/`;
   if (!Array.isArray(pageImageKeys) || pageImageKeys.length < 1 || pageImageKeys.length > MAX_PAGES ||
-      pageImageKeys.some((key) => typeof key !== "string" || !key.startsWith("intake/") ||
-        !key.includes("/pages/") || key.includes("..") || key.length > 512)) {
+      pageImageKeys.some((key) => typeof key !== "string" || !key.startsWith(expectedPagePrefix) ||
+        key.includes("..") || key.length > 512)) {
     return json({ error: "invalid rendered page references" }, 422);
   }
   await callback(env, "/register", { job_id, file_index, object_key, page_count: pageImageKeys.length });
@@ -115,7 +116,7 @@ async function processPage(message: IntakePageMessage, env: Env): Promise<void> 
     job_id: message.job_id, file_index: message.file_index, page_index: message.page_index,
     extracted_text: extracted,
   });
-  await object.delete();
+  await env.INTAKE_FILES.delete(message.page_image_key);
 }
 
 export default {
@@ -150,6 +151,9 @@ export default {
               page_index: message.body?.page_index,
               error: error instanceof Error ? error.message : "page OCR failed",
             });
+            if (typeof message.body?.page_image_key === "string") {
+              await env.INTAKE_FILES.delete(message.body.page_image_key).catch(() => undefined);
+            }
             message.ack();
           } catch (callbackError) {
             console.error("failed-page callback failed", callbackError);
