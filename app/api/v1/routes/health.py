@@ -1,10 +1,9 @@
 """Health and readiness endpoints."""
 from __future__ import annotations
 
-from urllib.parse import urlsplit
-
-from fastapi import APIRouter
 import httpx
+from fastapi import APIRouter
+from urllib.parse import urlsplit
 
 from app.core.config import settings
 from app.db.pool import database
