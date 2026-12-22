@@ -9,12 +9,12 @@ from typing import Annotated, Any
 import httpx
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUserDep
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.db.pool import database
-from starlette.concurrency import run_in_threadpool
 from app.services.document_extraction import render_pdf_pages_for_queue
 from app.services.r2_storage import read_intake_upload, upload_intake_page_image
 
