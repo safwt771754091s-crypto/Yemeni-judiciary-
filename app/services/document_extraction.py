@@ -275,7 +275,7 @@ def _ocr_image(image: object) -> str:
     # A dedicated local vision model (Nuqta) can be selected as primary.
     # This is important on the self-hosted stack, whose API container also has
     # Tesseract installed for compatibility and emergency fallback.
-    if settings.ocr_remote_primary and _remote_ocr_available():
+    if _remote_ocr_available():
         try:
             text = _remote_ocr_image(image)
             if text.strip():
