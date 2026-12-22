@@ -98,7 +98,7 @@ async function processPage(message: IntakePageMessage, env: Env): Promise<void> 
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
   const dataUrl = "data:image/png;base64," + btoa(binary);
   const prompt = "انسخ النص الظاهر في هذه الصفحة من مستند قضائي يمني حرفياً قدر الإمكان. حافظ على ترتيب الأسطر والأسماء والأرقام والتواريخ وأرقام المواد. لا تلخص ولا تستنتج ولا تضف نصاً غير ظاهر. ضع [غير مقروء] للأجزاء التي يتعذر تمييزها. أعد النص المستخرج فقط.";
-  const raw = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
+  const raw = await (env.AI as any).run("@cf/google/gemma-4-26b-a4b-it", {
     messages: [
       { role: "system", content: "أنت محرك OCR دقيق للمستندات العربية. لا تخمّن النص المفقود." },
       { role: "user", content: [
