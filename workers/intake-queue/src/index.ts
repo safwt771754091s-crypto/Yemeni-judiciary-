@@ -115,8 +115,7 @@ async function processPage(message: IntakePageMessage, env: Env): Promise<void> 
   }
   const form = new FormData();
   form.append("file", new Blob([await object.arrayBuffer()], { type: "application/pdf" }), "intake.pdf");
-  form.append("page_index", String(message.page_index));
-  const response = await fetch(`${env.OCR_SERVICE_URL.replace(/\/$/, "")}/v1/ocr/pdf-page`, {
+  const response = await fetch(`${env.OCR_SERVICE_URL.replace(/\/$/, "")}/v1/ocr/pdf-page?page_index=${message.page_index}`, {
     method: "POST",
     headers: { authorization: `Bearer ${env.OCR_SERVICE_TOKEN}` },
     body: form,
