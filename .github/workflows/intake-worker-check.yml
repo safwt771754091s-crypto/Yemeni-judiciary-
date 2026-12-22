@@ -29,6 +29,6 @@ jobs:
       - name: Install application dependencies and pytest
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest
+          pip install -r requirements.txt pytest pytest-asyncio pytest-timeout
       - name: Test PDF page rendering
         run: python -m pytest -q tests/test_pdf_queue_rendering.py
