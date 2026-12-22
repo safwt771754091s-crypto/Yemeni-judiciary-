@@ -5,6 +5,7 @@ on:
     branches:
       - fix/async-intake-queue
       - feat/cloudflare-native-intake-v2
+      - feat/cloudflare-native-intake-clean
     paths:
       - "workers/intake-queue/**"
       - ".github/workflows/intake-worker-check.yml"
