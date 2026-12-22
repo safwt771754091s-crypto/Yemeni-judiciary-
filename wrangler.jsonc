@@ -8,8 +8,6 @@
     {
       "class_name": "JudiciaryApiContainer",
       "scheduling_policy": "durable_object",
-      "instances": 1,
-      "max_instances": 1,
       "images": {
         "base": {
           "dockerfile": "./Dockerfile"
@@ -25,12 +23,12 @@
       }
     ]
   },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": ["JudiciaryApiContainer"]
+  "exports": {
+    "JudiciaryApiContainer": {
+      "type": "durable-object",
+      "storage": "sqlite"
     }
-  ],
+  },
   "vars": {
     "APP_ENV": "production",
     "JUDICIARY_R2_BUCKET": "yemeni-judiciary-files",
