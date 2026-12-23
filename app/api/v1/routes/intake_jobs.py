@@ -377,7 +377,19 @@ async def store_job_page(
             payload.job_id, payload.file_index, payload.page_index, payload.extracted_text,
         )
         if updated.endswith(" 0"):
-            raise HTTPException(status_code=404, detail="Page task not found")
+            current = await conn.fetchrow(
+                """
+                select p.status as page_status, j.status as job_status
+                  from intake_job_pages p
+                  join intake_jobs j on j.id = p.job_id
+                 where p.job_id=$1 and p.file_index=$2 and p.page_index=$3
+                """,
+                payload.job_id, payload.file_index, payload.page_index,
+            )
+            if not current:
+                raise HTTPException(status_code=404, detail="Page task not found")
+            if current["page_status"] == "completed" or current["job_status"] in {"completed", "failed"}:
+                return {"accepted": True}
         await _refresh_job_state(conn, payload.job_id)
     return {"accepted": True}
 
