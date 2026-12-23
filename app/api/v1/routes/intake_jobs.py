@@ -299,14 +299,21 @@ async def ocr_job_page(
     if not image_bytes or len(image_bytes) > 12 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="OCR page image is empty or too large")
     exists = await database.fetchrow(
-        "select status from intake_job_pages where job_id=$1 and file_index=$2 and page_index=$3",
+        """
+        select p.status as page_status, j.status as job_status
+          from intake_job_pages p
+          join intake_jobs j on j.id = p.job_id
+         where p.job_id=$1 and p.file_index=$2 and p.page_index=$3
+        """,
         job_id, file_index, page_index,
     )
     if not exists:
         raise HTTPException(status_code=404, detail="Page task not registered")
+    if exists["job_status"] in {"completed", "failed"}:
+        raise HTTPException(status_code=409, detail="Intake job is already terminal")
     # Queue delivery is at-least-once. If OCR was committed but the Worker
     # missed the response, acknowledge the retry without running OCR again.
-    if exists["status"] == "completed":
+    if exists["page_status"] == "completed":
         return {"accepted": True, "ocr_engine": "tesseract", "duplicate": True}
     try:
         extracted = await run_in_threadpool(ocr_page_image_bytes, image_bytes)
@@ -360,6 +367,12 @@ async def store_job_page(
                set status='completed', extracted_text=$4, last_error=null,
                    completed_at=now(), updated_at=now()
              where job_id=$1 and file_index=$2 and page_index=$3
+               and status <> 'completed'
+               and exists (
+                   select 1 from intake_jobs
+                    where intake_jobs.id = intake_job_pages.job_id
+                      and intake_jobs.status not in ('completed', 'failed')
+               )
             """,
             payload.job_id, payload.file_index, payload.page_index, payload.extracted_text,
         )
