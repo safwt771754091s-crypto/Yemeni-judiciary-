@@ -1,6 +1,8 @@
 """Readiness contract tests for the Cloudflare Tesseract intake worker."""
 from __future__ import annotations
 
+from typing import ClassVar
+
 import pytest
 
 from app.api.v1.routes import health
@@ -17,7 +19,7 @@ class _Response:
 
 
 class _Client:
-    payload: dict = {}
+    payload: ClassVar[dict] = {}
 
     def __init__(self, *args, **kwargs):
         pass
