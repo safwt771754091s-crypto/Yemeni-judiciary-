@@ -270,6 +270,10 @@ async def ocr_job_page(
     )
     if not exists:
         raise HTTPException(status_code=404, detail="Page task not registered")
+    # Queue delivery is at-least-once. If OCR was committed but the Worker
+    # missed the response, acknowledge the retry without running OCR again.
+    if exists["status"] == "completed":
+        return {"accepted": True, "ocr_engine": "tesseract", "duplicate": True}
     try:
         extracted = await run_in_threadpool(ocr_page_image_bytes, image_bytes)
     except Exception as exc:
