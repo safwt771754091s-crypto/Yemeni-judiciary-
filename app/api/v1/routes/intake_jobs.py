@@ -128,45 +128,21 @@ async def create_intake_job(payload: IntakeJobCreate, user: CurrentUserDep) -> d
         job_id, owner_id, {"object_keys": keys}, len(keys),
     )
     worker_url = settings.intake_queue_worker_url.rstrip("/") + "/enqueue-pdf"
-    stage = "read_uploaded_pdf"
-    upstream_status: int | None = None
-    upstream_error: str | None = None
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=10.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as client:
             for index, object_key in enumerate(keys):
-                stage = "read_uploaded_pdf"
-                _filename, pdf_bytes, _mime = await run_in_threadpool(
-                    read_intake_upload, object_key=object_key, user_id=owner_id
-                )
-                stage = "render_pdf_pages"
-                page_images = await run_in_threadpool(render_pdf_pages_for_queue, pdf_bytes, max_pages=100)
-                page_image_keys = []
-                for page_index, image_bytes in enumerate(page_images):
-                    stage = "upload_rendered_page"
-                    page_image_keys.append(await run_in_threadpool(
-                        upload_intake_page_image, user_id=owner_id, job_id=str(job_id),
-                        file_index=index, page_index=page_index, payload=image_bytes
-                    ))
-                stage = "enqueue_cloudflare_queue"
                 response = await client.post(
                     worker_url,
                     headers={"Authorization": f"Bearer {settings.intake_queue_token}"},
-                    json={"job_id": str(job_id), "file_index": index, "object_key": object_key,
-                          "page_image_keys": page_image_keys},
+                    json={"job_id": str(job_id), "file_index": index, "object_key": object_key},
                 )
-                upstream_status = response.status_code
                 if not response.is_success:
-                    upstream_error = response.text[:500]
-                    response.raise_for_status()
+                    raise RuntimeError(f"queue rejected PDF task: HTTP {response.status_code}")
     except Exception as exc:
-        logger.exception(
-            "Could not enqueue asynchronous PDF intake",
-            extra={"job_id": str(job_id), "stage": stage,
-                   "upstream_status": upstream_status, "upstream_error": upstream_error},
-        )
+        logger.exception("Could not enqueue PDF intake job", extra={"job_id": str(job_id)})
         await database.execute(
             "update intake_jobs set status='failed', last_error=$2, updated_at=now(), completed_at=now() where id=$1",
-            job_id, "تعذر إرسال صفحات PDF إلى قائمة المعالجة",
+            job_id, "تعذر إرسال ملف PDF إلى قائمة المعالجة",
         )
         raise HTTPException(status_code=502, detail="تعذر بدء معالجة الملف؛ لم تُحذف النسخة المرفوعة") from exc
     await database.execute(
@@ -238,6 +214,51 @@ async def register_job_pages(
             payload.job_id,
         )
     return {"accepted": True}
+
+
+@router.post("/internal/intake-jobs/render", include_in_schema=False)
+async def render_job_pdf(
+    request: Request,
+    x_intake_worker_token: Annotated[str | None, Header(alias="X-Intake-Worker-Token")] = None,
+    x_intake_job: Annotated[str | None, Header(alias="X-Intake-Job")] = None,
+    x_intake_file: Annotated[str | None, Header(alias="X-Intake-File")] = None,
+) -> dict[str, Any]:
+    """Render one queued PDF inside the Cloudflare API container, outside the upload request."""
+    _require_callback_token(x_intake_worker_token)
+    try:
+        job_id = uuid.UUID(str(x_intake_job))
+        file_index = int(str(x_intake_file))
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="Invalid PDF task identity") from None
+    if not 0 <= file_index <= 9:
+        raise HTTPException(status_code=422, detail="PDF file index is out of range")
+    job = await database.fetchrow(
+        "select owner_id, request_payload, source_file_count from intake_jobs where id=$1",
+        job_id,
+    )
+    if not job or file_index >= int(job["source_file_count"]):
+        raise HTTPException(status_code=404, detail="PDF job not found")
+    keys = (job["request_payload"] or {}).get("object_keys", [])
+    if file_index >= len(keys):
+        raise HTTPException(status_code=404, detail="PDF object not registered")
+    object_key = keys[file_index]
+    owner_id = str(job["owner_id"])
+    try:
+        _filename, pdf_bytes, _mime = await run_in_threadpool(
+            read_intake_upload, object_key=object_key, user_id=owner_id
+        )
+        page_images = await run_in_threadpool(render_pdf_pages_for_queue, pdf_bytes, max_pages=100)
+        page_image_keys: list[str] = []
+        for page_index, image_bytes in enumerate(page_images):
+            page_image_keys.append(await run_in_threadpool(
+                upload_intake_page_image, user_id=owner_id, job_id=str(job_id),
+                file_index=file_index, page_index=page_index, payload=image_bytes
+            ))
+    except Exception as exc:
+        logger.exception("Queued PDF rendering failed", extra={"job_id": str(job_id), "file_index": file_index})
+        raise HTTPException(status_code=422, detail="تعذر تحويل ملف PDF إلى صفحات قابلة للمعالجة") from exc
+    return {"job_id": str(job_id), "file_index": file_index, "object_key": object_key,
+            "page_image_keys": page_image_keys}
 
 
 @router.post("/internal/intake-jobs/ocr", include_in_schema=False)
