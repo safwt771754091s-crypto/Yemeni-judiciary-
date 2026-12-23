@@ -4,7 +4,10 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from fastapi import HTTPException
+
 from app.main import app
+from app.api.v1.routes.intake_jobs import _owner_id
 
 
 @pytest.fixture
@@ -65,3 +68,14 @@ async def test_internal_tesseract_ocr_endpoint_rejects_missing_token(client):
         },
     )
     assert response.status_code == 401
+
+
+
+def test_owner_id_uses_stable_authenticated_user_id():
+    assert _owner_id({"id": "user-123", "username": "judge"}) == "user-123"
+
+
+def test_owner_id_fails_closed_without_stable_identity():
+    with pytest.raises(HTTPException) as error:
+        _owner_id({"username": "judge"})
+    assert error.value.status_code == 401
