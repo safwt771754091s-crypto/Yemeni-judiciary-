@@ -8,6 +8,9 @@ on:
       - feat/cloudflare-native-intake-clean
     paths:
       - "workers/intake-queue/**"
+      - "app/api/v1/routes/intake_jobs.py"
+      - "tests/test_intake_jobs.py"
+      - "tests/test_pdf_queue_rendering.py"
       - ".github/workflows/intake-worker-check.yml"
   workflow_dispatch:
 
