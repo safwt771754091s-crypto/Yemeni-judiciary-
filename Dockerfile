@@ -11,6 +11,8 @@ RUN apt-get update \
       build-essential curl \
       tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng \
       fonts-noto-core \
+ && tesseract --list-langs | grep -qx ara \
+ && tesseract --list-langs | grep -qx eng \
  && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
