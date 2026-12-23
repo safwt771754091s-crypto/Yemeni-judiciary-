@@ -5,13 +5,21 @@ export interface Env {
   INTAKE_CALLBACK_URL: string;
 }
 
+interface IntakePdfMessage {
+  kind: "pdf";
+  job_id: string;
+  file_index: number;
+  object_key: string;
+}
 interface IntakePageMessage {
+  kind: "page";
   job_id: string;
   file_index: number;
   page_index: number;
   object_key: string;
   page_image_key: string;
 }
+type IntakeQueueMessage = IntakePdfMessage | IntakePageMessage;
 
 const MAX_PAGES = 100;
 
@@ -238,7 +246,7 @@ async function inspectAndEnqueue(
 ): Promise<Response> {
   if (!authorized(request, env.INTAKE_QUEUE_TOKEN)) return json({ error: "unauthorized" }, 401);
 
-  let input: { job_id?: unknown; file_index?: unknown; object_key?: unknown; page_image_keys?: unknown };
+  let input: { job_id?: unknown; file_index?: unknown; object_key?: unknown };
   try { input = await request.json(); } catch { return json({ error: "invalid JSON" }, 400); }
 
   const { job_id, file_index, object_key } = input;
@@ -248,18 +256,48 @@ async function inspectAndEnqueue(
     return json({ error: "invalid job or object reference" }, 422);
   }
 
-  const pageImageKeys = input.page_image_keys;
-  const expectedPagePrefix = `intake/${object_key.split("/")[1]}/${job_id.replace(/-/g, "")}/pages/${file_index}/`;
-  if (!Array.isArray(pageImageKeys) || pageImageKeys.length < 1 || pageImageKeys.length > MAX_PAGES ||
-      pageImageKeys.some((key) => typeof key !== "string" || !key.startsWith(expectedPagePrefix) ||
-        key.includes("..") || key.length > 512)) {
-    return json({ error: "invalid rendered page references" }, 422);
+  await env.INTAKE_QUEUE.send({
+    kind: "pdf", job_id, file_index: file_index as number, object_key,
+  });
+  return json({ accepted: true, job_id, file_index, queued: true }, 202);
+}
+
+async function processPdf(message: IntakePdfMessage, env: Env): Promise<void> {
+  if (!validUuid(message.job_id) || !Number.isInteger(message.file_index) ||
+      message.file_index < 0 || message.file_index > 9 ||
+      typeof message.object_key !== "string" || !message.object_key.startsWith("intake/") ||
+      message.object_key.includes("..")) throw new Error("invalid PDF queue message");
+  const base = env.INTAKE_CALLBACK_URL.replace(/\\/$/, "");
+  const response = await fetch(`${base}/api/v1/internal/intake-jobs/render`, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${env.INTAKE_QUEUE_TOKEN}`,
+      "X-Intake-Worker-Token": env.INTAKE_QUEUE_TOKEN,
+      "X-Intake-Job": message.job_id,
+      "X-Intake-File": String(message.file_index),
+      "Content-Type": "application/json",
+    },
+  });
+  if (!response.ok) throw new Error(`PDF rendering failed: HTTP ${response.status}`);
+  const rendered = await response.json() as { job_id: string; file_index: number; object_key: string; page_image_keys: string[] };
+  if (rendered.job_id !== message.job_id || rendered.file_index !== message.file_index ||
+      rendered.object_key !== message.object_key || !Array.isArray(rendered.page_image_keys) ||
+      rendered.page_image_keys.length < 1 || rendered.page_image_keys.length > MAX_PAGES) {
+    throw new Error("invalid PDF render response");
   }
-  await callback(env, "/register", { job_id, file_index, object_key, page_count: pageImageKeys.length });
-  await env.INTAKE_QUEUE.sendBatch(pageImageKeys.map((page_image_key, page_index) => ({
-    body: { job_id, file_index: file_index as number, page_index, object_key, page_image_key },
+  const expectedPrefix = `intake/${message.object_key.split("/")[1]}/${message.job_id.replace(/-/g, "")}/pages/${message.file_index}/`;
+  if (rendered.page_image_keys.some((key) => typeof key !== "string" ||
+      !key.startsWith(expectedPrefix) || key.includes("..") || key.length > 512)) {
+    throw new Error("rendered page references failed validation");
+  }
+  await callback(env, "/register", {
+    job_id: message.job_id, file_index: message.file_index,
+    object_key: message.object_key, page_count: rendered.page_image_keys.length,
+  });
+  await env.INTAKE_QUEUE.sendBatch(rendered.page_image_keys.map((page_image_key, page_index) => ({
+    body: { kind: "page" as const, job_id: message.job_id, file_index: message.file_index,
+      page_index, object_key: message.object_key, page_image_key },
   })));
-  return json({ accepted: true, job_id, file_index, page_count: pageImageKeys.length }, 202);
 }
 
 async function processPage(message: IntakePageMessage, env: Env): Promise<void> {
@@ -349,28 +387,33 @@ export default {
     return json({ error: "not found" }, 404);
   },
 
-  async queue(batch: MessageBatch<IntakePageMessage>, env: Env): Promise<void> {
+  async queue(batch: MessageBatch<IntakeQueueMessage>, env: Env): Promise<void> {
     for (const message of batch.messages) {
       try {
-        await processPage(message.body, env);
+        if (message.body.kind === "pdf") await processPdf(message.body, env);
+        else await processPage(message.body, env);
         message.ack();
       } catch (error) {
         console.error("intake page processing failed", {
           job_id: message.body?.job_id,
           file_index: message.body?.file_index,
-          page_index: message.body?.page_index,
+          page_index: message.body.kind === "page" ? message.body.page_index : undefined,
           error: error instanceof Error ? error.message : "unknown error",
         });
         if (message.attempts >= 5) {
           try {
-            await callback(env, "/failed", {
-              job_id: message.body?.job_id,
-              file_index: message.body?.file_index,
-              page_index: message.body?.page_index,
-              error: error instanceof Error ? error.message : "page OCR failed",
-            });
-            if (typeof message.body?.page_image_key === "string") {
+            if (message.body.kind === "page") {
+              await callback(env, "/failed", {
+                job_id: message.body.job_id, file_index: message.body.file_index,
+                page_index: message.body.page_index,
+                error: error instanceof Error ? error.message : "page OCR failed",
+              });
               await env.INTAKE_FILES.delete(message.body.page_image_key).catch(() => undefined);
+            } else {
+              await callback(env, "/file-failed", {
+                job_id: message.body.job_id, file_index: message.body.file_index,
+                error: error instanceof Error ? error.message : "PDF rendering failed",
+              });
             }
             message.ack();
           } catch (callbackError) {
