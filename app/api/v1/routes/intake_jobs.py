@@ -46,6 +46,11 @@ class PageFailure(BaseModel):
     page_index: int = Field(ge=0, le=99)
     error: str = Field(default="OCR failed", max_length=1000)
 
+class FileFailure(BaseModel):
+    job_id: uuid.UUID
+    file_index: int = Field(ge=0, le=9)
+    error: str = Field(default="PDF rendering failed", max_length=1000)
+
 
 def _owner_id(user: dict[str, Any]) -> str:
     return str(user.get("id") or user.get("username") or "authenticated-user")
@@ -353,6 +358,28 @@ async def store_job_page(
         if updated.endswith(" 0"):
             raise HTTPException(status_code=404, detail="Page task not found")
         await _refresh_job_state(conn, payload.job_id)
+    return {"accepted": True}
+
+
+@router.post("/internal/intake-jobs/file-failed", include_in_schema=False)
+async def fail_job_file(
+    payload: FileFailure,
+    x_intake_worker_token: Annotated[str | None, Header(alias="X-Intake-Worker-Token")] = None,
+) -> dict[str, bool]:
+    _require_callback_token(x_intake_worker_token)
+    async with database.transaction() as conn:
+        job = await conn.fetchrow(
+            "select source_file_count from intake_jobs where id=$1 for update",
+            payload.job_id,
+        )
+        if not job or payload.file_index >= int(job["source_file_count"]):
+            raise HTTPException(status_code=404, detail="Job not found")
+        await conn.execute(
+            """update intake_jobs
+                  set status='failed', last_error=$2, updated_at=now(), completed_at=now()
+                where id=$1 and status not in ('completed','failed')""",
+            payload.job_id, f"ملف PDF رقم {payload.file_index + 1}: {payload.error[:900]}",
+        )
     return {"accepted": True}
 
 
