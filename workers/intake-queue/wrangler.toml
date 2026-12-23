@@ -24,5 +24,3 @@ bucket_name = "yemeni-judiciary-files"
 # INTAKE_CALLBACK_URL = https://yemeni-judiciary-api.albyysks.workers.dev
 
 
-[ai]
-binding = "AI"
