@@ -369,17 +369,32 @@ async def fail_job_file(
     _require_callback_token(x_intake_worker_token)
     async with database.transaction() as conn:
         job = await conn.fetchrow(
-            "select source_file_count from intake_jobs where id=$1 for update",
+            "select source_file_count, request_payload from intake_jobs where id=$1 for update",
             payload.job_id,
         )
         if not job or payload.file_index >= int(job["source_file_count"]):
             raise HTTPException(status_code=404, detail="Job not found")
+        keys = (job["request_payload"] or {}).get("object_keys", [])
+        if payload.file_index >= len(keys):
+            raise HTTPException(status_code=404, detail="PDF object not registered")
+        # Represent a failed file as a failed page so aggregate completion
+        # remains correct when a job contains multiple PDFs.
         await conn.execute(
-            """update intake_jobs
-                  set status='failed', last_error=$2, updated_at=now(), completed_at=now()
-                where id=$1 and status not in ('completed','failed')""",
-            payload.job_id, f"ملف PDF رقم {payload.file_index + 1}: {payload.error[:900]}",
+            """insert into intake_job_pages
+                   (job_id, file_index, page_index, object_key, status, last_error, completed_at)
+               values ($1, $2, 0, $3, 'failed', $4, now())
+               on conflict (job_id, file_index, page_index) do update
+                   set status='failed', last_error=excluded.last_error,
+                       completed_at=now(), updated_at=now()
+               where intake_job_pages.status <> 'completed'""",
+            payload.job_id, payload.file_index, keys[payload.file_index],
+            f"ملف PDF رقم {payload.file_index + 1}: {payload.error[:900]}",
         )
+        await conn.execute(
+            "update intake_jobs set total_pages=(select count(*) from intake_job_pages where job_id=$1), updated_at=now() where id=$1",
+            payload.job_id,
+        )
+        await _refresh_job_state(conn, payload.job_id)
     return {"accepted": True}
 
 
