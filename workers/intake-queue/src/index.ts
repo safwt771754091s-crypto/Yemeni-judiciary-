@@ -246,20 +246,30 @@ async function inspectAndEnqueue(
 ): Promise<Response> {
   if (!authorized(request, env.INTAKE_QUEUE_TOKEN)) return json({ error: "unauthorized" }, 401);
 
-  let input: { job_id?: unknown; file_index?: unknown; object_key?: unknown };
+  let input: { job_id?: unknown; files?: unknown };
   try { input = await request.json(); } catch { return json({ error: "invalid JSON" }, 400); }
 
-  const { job_id, file_index, object_key } = input;
-  if (!validUuid(job_id) || !Number.isInteger(file_index) || (file_index as number) < 0 || (file_index as number) > 9 ||
-      typeof object_key !== "string" || !object_key.startsWith("intake/") ||
-      object_key.includes("..") || object_key.length > 512) {
-    return json({ error: "invalid job or object reference" }, 422);
+  const { job_id, files } = input;
+  if (!validUuid(job_id) || !Array.isArray(files) || files.length < 1 || files.length > 10) {
+    return json({ error: "invalid job or PDF batch" }, 422);
   }
-
-  await env.INTAKE_QUEUE.send({
-    kind: "pdf", job_id, file_index: file_index as number, object_key,
-  });
-  return json({ accepted: true, job_id, file_index, queued: true }, 202);
+  const seen = new Set<number>();
+  const messages: IntakePdfMessage[] = [];
+  for (const item of files) {
+    if (!item || typeof item !== "object") return json({ error: "invalid PDF batch item" }, 422);
+    const file = item as { file_index?: unknown; object_key?: unknown };
+    if (!Number.isInteger(file.file_index) || (file.file_index as number) < 0 ||
+        (file.file_index as number) > 9 || seen.has(file.file_index as number) ||
+        typeof file.object_key !== "string" || !file.object_key.startsWith("intake/") ||
+        file.object_key.includes("..") || file.object_key.length > 512) {
+      return json({ error: "invalid PDF batch item" }, 422);
+    }
+    seen.add(file.file_index as number);
+    messages.push({ kind: "pdf", job_id, file_index: file.file_index as number, object_key: file.object_key });
+  }
+  if (seen.size !== files.length) return json({ error: "duplicate PDF file index" }, 422);
+  await env.INTAKE_QUEUE.sendBatch(messages.map((body) => ({ body })));
+  return json({ accepted: true, job_id, queued_files: messages.length }, 202);
 }
 
 async function processPdf(message: IntakePdfMessage, env: Env): Promise<void> {
