@@ -1,5 +1,5 @@
 export interface Env {
-  INTAKE_QUEUE: Queue<IntakePageMessage>;
+  INTAKE_QUEUE: Queue<IntakeQueueMessage>;
   INTAKE_FILES: R2Bucket;
   INTAKE_QUEUE_TOKEN: string;
   INTAKE_CALLBACK_URL: string;
@@ -250,7 +250,7 @@ async function inspectAndEnqueue(
   try { input = await request.json(); } catch { return json({ error: "invalid JSON" }, 400); }
 
   const { job_id, file_index, object_key } = input;
-  if (!validUuid(job_id) || !Number.isInteger(file_index) || (file_index as number) < 0 ||
+  if (!validUuid(job_id) || !Number.isInteger(file_index) || (file_index as number) < 0 || (file_index as number) > 9 ||
       typeof object_key !== "string" || !object_key.startsWith("intake/") ||
       object_key.includes("..") || object_key.length > 512) {
     return json({ error: "invalid job or object reference" }, 422);
