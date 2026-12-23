@@ -53,7 +53,10 @@ class FileFailure(BaseModel):
 
 
 def _owner_id(user: dict[str, Any]) -> str:
-    return str(user.get("id") or user.get("username") or "authenticated-user")
+    value = user.get("id")
+    if value is None or not str(value).strip():
+        raise HTTPException(status_code=401, detail="تعذر تحديد هوية المستخدم")
+    return str(value)
 
 
 def _owner_prefix(user_id: str) -> str:
@@ -78,6 +81,14 @@ def _require_callback_token(token: str | None) -> None:
 
 
 async def _refresh_job_state(conn, job_id: uuid.UUID) -> None:
+    # Serialize page callbacks before counting, so concurrent completions cannot
+    # publish stale counters or move a terminal job back to processing.
+    job = await conn.fetchrow(
+        "select source_file_count, total_pages, status from intake_jobs where id = $1 for update",
+        job_id,
+    )
+    if not job or job["status"] in {"completed", "failed"}:
+        return
     counts = await conn.fetchrow(
         """
         select count(*) filter (where status = 'completed')::int as completed,
@@ -87,12 +98,6 @@ async def _refresh_job_state(conn, job_id: uuid.UUID) -> None:
         """,
         job_id,
     )
-    job = await conn.fetchrow(
-        "select source_file_count, total_pages from intake_jobs where id = $1 for update",
-        job_id,
-    )
-    if not job:
-        return
     completed = int(counts["completed"] or 0)
     failed = int(counts["failed"] or 0)
     all_files_registered = int(counts["registered_files"] or 0) == int(job["source_file_count"])
@@ -246,11 +251,16 @@ async def render_job_pdf(
     if not 0 <= file_index <= 9:
         raise HTTPException(status_code=422, detail="PDF file index is out of range")
     job = await database.fetchrow(
-        "select owner_id, request_payload, source_file_count from intake_jobs where id=$1",
+        "select owner_id, request_payload, source_file_count, status from intake_jobs where id=$1",
         job_id,
     )
     if not job or file_index >= int(job["source_file_count"]):
         raise HTTPException(status_code=404, detail="PDF job not found")
+    if job["status"] in {"completed", "failed"}:
+        return {
+            "job_id": str(job_id), "file_index": file_index,
+            "terminal": True, "page_image_keys": [],
+        }
     keys = (job["request_payload"] or {}).get("object_keys", [])
     if file_index >= len(keys):
         raise HTTPException(status_code=404, detail="PDF object not registered")
