@@ -5,7 +5,7 @@ import pytest
 
 pymupdf = pytest.importorskip("pymupdf")
 
-from app.services.document_extraction import ExtractionError, ocr_page_image_bytes, render_pdf_pages_for_queue
+from app.services.document_extraction import (\n    ExtractionError,\n    ocr_page_image_bytes,\n    render_pdf_pages_for_queue,\n)
 
 
 def _pdf_bytes(page_count: int = 1) -> bytes:
