@@ -283,12 +283,30 @@ async def ocr_job_page(
                    "error": " ".join(str(exc).split())[:300]},
         )
         raise HTTPException(status_code=503, detail="Arabic Tesseract OCR failed") from None
+    # A successful Tesseract process is not the same as a successful
+    # extraction. Never mark a blank page completed: the UI would otherwise
+    # report a completed job with no text and no page-level explanation.
+    if not extracted.strip():
+        async with database.transaction() as conn:
+            await conn.execute(
+                """update intake_job_pages
+                      set status='failed', extracted_text=null,
+                          last_error=$4, completed_at=now(), updated_at=now()
+                    where job_id=$1 and file_index=$2 and page_index=$3
+                      and status <> 'completed'""",
+                job_id, file_index, page_index,
+                "لم يستخرج Tesseract نصاً من صورة الصفحة؛ يلزم فحص جودة الصورة أو إعادة تصويرها.",
+            )
+            await _refresh_job_state(conn, job_id)
+        return {"accepted": True, "ocr_engine": "tesseract", "empty": True}
+
     async with database.transaction() as conn:
         await conn.execute(
             """update intake_job_pages
                   set status='completed', extracted_text=$4, last_error=null,
                       completed_at=now(), updated_at=now()
-                where job_id=$1 and file_index=$2 and page_index=$3""",
+                where job_id=$1 and file_index=$2 and page_index=$3
+                  and status <> 'completed'""",
             job_id, file_index, page_index, extracted,
         )
         await _refresh_job_state(conn, job_id)
