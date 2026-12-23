@@ -41,8 +41,8 @@ def test_render_pdf_pages_rejects_non_pdf_payload():
 def test_ocr_page_image_bytes_uses_local_tesseract(monkeypatch):
     from io import BytesIO
 
-    from PIL import Image
     import pytesseract
+    from PIL import Image
 
     output = BytesIO()
     Image.new("RGB", (80, 40), "white").save(output, format="PNG")
