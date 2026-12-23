@@ -53,14 +53,15 @@ async def _intake_worker_status() -> dict:
             if not response.is_success:
                 return {"configured": True, "available": False, "http_status": response.status_code}
             data = response.json()
+        required = ("queue_binding", "r2_binding", "auth_configured", "callback_configured")
+        checks = {name: data.get(name) is True for name in required}
+        dispatch = data.get("ocr_dispatch")
+        available = data.get("status") == "ready" and all(checks.values()) and dispatch == "cloudflare-api-tesseract"
         return {
             "configured": True,
-            "available": data.get("status") == "ready",
-            "queue_binding": bool(data.get("queue_binding")),
-            "r2_binding": bool(data.get("r2_binding")),
-            "ai_binding": bool(data.get("ai_binding")),
-            "auth_configured": bool(data.get("auth_configured")),
-            "callback_configured": bool(data.get("callback_configured")),
+            "available": available,
+            **checks,
+            "ocr_dispatch": dispatch if isinstance(dispatch, str) else None,
         }
     except Exception as exc:
         return {"configured": True, "available": False, "error": type(exc).__name__}
@@ -71,8 +72,8 @@ async def readiness() -> dict:
     db_ok = await database.healthy()
     intake_worker = await _intake_worker_status()
     ocr = ocr_status()
-    ocr["async_provider"] = "cloudflare-workers-ai" if intake_worker.get("available") and intake_worker.get("ai_binding") else None
-    ocr["async_available"] = bool(intake_worker.get("available") and intake_worker.get("ai_binding"))
+    ocr["async_provider"] = intake_worker.get("ocr_dispatch") if intake_worker.get("available") else None
+    ocr["async_available"] = bool(intake_worker.get("available"))
     dependencies_ok = (db_ok or not settings.database_enabled) and (intake_worker["available"] or not intake_worker["configured"])
     return {
         "status": "ready" if dependencies_ok else "degraded",
