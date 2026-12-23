@@ -135,14 +135,16 @@ async def create_intake_job(payload: IntakeJobCreate, user: CurrentUserDep) -> d
     worker_url = settings.intake_queue_worker_url.rstrip("/") + "/enqueue-pdf"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as client:
-            for index, object_key in enumerate(keys):
-                response = await client.post(
-                    worker_url,
-                    headers={"Authorization": f"Bearer {settings.intake_queue_token}"},
-                    json={"job_id": str(job_id), "file_index": index, "object_key": object_key},
-                )
-                if not response.is_success:
-                    raise RuntimeError(f"queue rejected PDF task: HTTP {response.status_code}")
+            response = await client.post(
+                worker_url,
+                headers={"Authorization": f"Bearer {settings.intake_queue_token}"},
+                json={"job_id": str(job_id), "files": [
+                    {"file_index": index, "object_key": object_key}
+                    for index, object_key in enumerate(keys)
+                ]},
+            )
+            if not response.is_success:
+                raise RuntimeError(f"queue rejected PDF batch: HTTP {response.status_code}")
     except Exception as exc:
         logger.exception("Could not enqueue PDF intake job", extra={"job_id": str(job_id)})
         await database.execute(
