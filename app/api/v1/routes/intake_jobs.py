@@ -420,6 +420,12 @@ async def fail_job_page(
             update intake_job_pages
                set status='failed', last_error=$4, updated_at=now()
              where job_id=$1 and file_index=$2 and page_index=$3
+               and status <> 'completed'
+               and exists (
+                   select 1 from intake_jobs
+                    where intake_jobs.id = intake_job_pages.job_id
+                      and intake_jobs.status not in ('completed', 'failed')
+               )
             """,
             payload.job_id, payload.file_index, payload.page_index, payload.error[:1000],
         )
