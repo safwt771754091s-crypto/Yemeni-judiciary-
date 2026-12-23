@@ -103,8 +103,8 @@ async def _refresh_job_state(conn, job_id: uuid.UUID) -> None:
         update intake_jobs
            set processed_pages = $2, failed_pages = $3, status = $4,
                updated_at = now(),
-               completed_at = case when $4 in ('completed','failed') then now() else completed_at end
-         where id = $1
+               completed_at = case when $4 in ('completed','failed') then coalesce(completed_at, now()) else completed_at end
+         where id = $1 and status not in ('completed', 'failed')
         """,
         job_id, completed, failed, state,
     )
@@ -208,6 +208,12 @@ async def register_job_pages(
         keys = (job["request_payload"] or {}).get("object_keys", [])
         if payload.file_index >= len(keys) or keys[payload.file_index] != payload.object_key:
             raise HTTPException(status_code=403, detail="Object does not belong to this job")
+        current = await conn.fetchrow(
+            "select status from intake_jobs where id=$1",
+            payload.job_id,
+        )
+        if current["status"] in {"completed", "failed"}:
+            raise HTTPException(status_code=409, detail="Intake job is already terminal")
         for page_index in range(payload.page_count):
             await conn.execute(
                 """
@@ -371,11 +377,13 @@ async def fail_job_file(
     _require_callback_token(x_intake_worker_token)
     async with database.transaction() as conn:
         job = await conn.fetchrow(
-            "select source_file_count, request_payload from intake_jobs where id=$1 for update",
+            "select source_file_count, request_payload, status from intake_jobs where id=$1 for update",
             payload.job_id,
         )
         if not job or payload.file_index >= int(job["source_file_count"]):
             raise HTTPException(status_code=404, detail="Job not found")
+        if job["status"] in {"completed", "failed"}:
+            return {"accepted": True, "terminal": True}
         keys = (job["request_payload"] or {}).get("object_keys", [])
         if payload.file_index >= len(keys):
             raise HTTPException(status_code=404, detail="PDF object not registered")
