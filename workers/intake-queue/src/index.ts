@@ -277,7 +277,7 @@ async function processPage(message: IntakePageMessage, env: Env): Promise<void> 
   const object = await env.INTAKE_FILES.get(message.page_image_key);
   if (!object || object.size < 1 || object.size > 12 * 1024 * 1024) throw new Error("rendered page image missing or too large");
   const bytes = await object.arrayBuffer();
-  const base = env.INTAKE_CALLBACK_URL.replace(/\\/$/, "");
+  const base = env.INTAKE_CALLBACK_URL.replace(/\/$/, "");
   const callbackHost = new URL(base).hostname;
   if (callbackHost.endsWith(".vercel.app")) {
     throw new Error("Intake OCR must run in the Cloudflare API container, not Vercel");
