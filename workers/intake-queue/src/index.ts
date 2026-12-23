@@ -267,7 +267,11 @@ async function processPdf(message: IntakePdfMessage, env: Env): Promise<void> {
       message.file_index < 0 || message.file_index > 9 ||
       typeof message.object_key !== "string" || !message.object_key.startsWith("intake/") ||
       message.object_key.includes("..")) throw new Error("invalid PDF queue message");
-  const base = env.INTAKE_CALLBACK_URL.replace(/\\/$/, "");
+  const base = env.INTAKE_CALLBACK_URL.replace(/\/$/, "");
+  const callbackHost = new URL(base).hostname;
+  if (callbackHost.endsWith(".vercel.app")) {
+    throw new Error("PDF rendering must run in the Cloudflare API container, not Vercel");
+  }
   const response = await fetch(`${base}/api/v1/internal/intake-jobs/render`, {
     method: "POST",
     headers: {
