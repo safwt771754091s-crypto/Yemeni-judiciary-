@@ -293,15 +293,25 @@ async function processPdf(message: IntakePdfMessage, env: Env): Promise<void> {
     },
   });
   if (!response.ok) throw new Error(`PDF rendering failed: HTTP ${response.status}`);
-  const rendered = await response.json() as { job_id: string; file_index: number; object_key: string; page_image_keys: string[] };
+  const rendered = await response.json() as {
+    job_id: string; file_index: number; object_key?: string;
+    terminal?: boolean; page_image_keys: string[];
+  };
+  if (rendered.terminal === true) {
+    if (rendered.job_id !== message.job_id || rendered.file_index !== message.file_index ||
+        !Array.isArray(rendered.page_image_keys) || rendered.page_image_keys.length !== 0) {
+      throw new Error("invalid terminal PDF render response");
+    }
+    return;
+  }
   if (rendered.job_id !== message.job_id || rendered.file_index !== message.file_index ||
       rendered.object_key !== message.object_key || !Array.isArray(rendered.page_image_keys) ||
       rendered.page_image_keys.length < 1 || rendered.page_image_keys.length > MAX_PAGES) {
     throw new Error("invalid PDF render response");
   }
   const expectedPrefix = `intake/${message.object_key.split("/")[1]}/${message.job_id.replace(/-/g, "")}/pages/${message.file_index}/`;
-  if (rendered.page_image_keys.some((key) => typeof key !== "string" ||
-      !key.startsWith(expectedPrefix) || key.includes("..") || key.length > 512)) {
+  if (rendered.page_image_keys.some((key, pageIndex) => typeof key !== "string" ||
+      key !== `${expectedPrefix}${pageIndex}.png` || key.length > 512)) {
     throw new Error("rendered page references failed validation");
   }
   await callback(env, "/register", {
@@ -323,9 +333,12 @@ async function processPage(message: IntakePageMessage, env: Env): Promise<void> 
     throw new Error("invalid queue message");
   }
 
+  const expectedPageKey =
+    `intake/${message.object_key.split("/")[1]}/${message.job_id.replace(/-/g, "")}/pages/${message.file_index}/${message.page_index}.png`;
   if (typeof message.page_image_key !== "string" ||
-      !message.page_image_key.startsWith("intake/") || !message.page_image_key.includes("/pages/") ||
-      message.page_image_key.includes("..")) throw new Error("invalid rendered page reference");
+      message.page_image_key !== expectedPageKey) {
+    throw new Error("rendered page reference does not match its owner, job, file, and page");
+  }
   const object = await env.INTAKE_FILES.get(message.page_image_key);
   if (!object || object.size < 1 || object.size > 12 * 1024 * 1024) throw new Error("rendered page image missing or too large");
   const bytes = await object.arrayBuffer();
