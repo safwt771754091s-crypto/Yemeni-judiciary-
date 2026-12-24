@@ -371,14 +371,29 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
+      let callbackTargetValid = false;
+      if (env.INTAKE_CALLBACK_URL) {
+        try {
+          const callback = new URL(env.INTAKE_CALLBACK_URL);
+          callbackTargetValid = callback.protocol === "https:" &&
+            !callback.hostname.endsWith(".vercel.app") &&
+            callback.hostname !== url.hostname;
+        } catch {
+          callbackTargetValid = false;
+        }
+      }
+      const configured = Boolean(env.INTAKE_QUEUE && env.INTAKE_FILES &&
+        env.INTAKE_QUEUE_TOKEN && env.INTAKE_CALLBACK_URL);
+      const ready = configured && callbackTargetValid;
       return json({
-        status: "ready",
+        status: ready ? "ready" : "degraded",
         queue_binding: Boolean(env.INTAKE_QUEUE),
         r2_binding: Boolean(env.INTAKE_FILES),
         ocr_dispatch: "cloudflare-api-tesseract",
         auth_configured: Boolean(env.INTAKE_QUEUE_TOKEN),
         callback_configured: Boolean(env.INTAKE_CALLBACK_URL),
-      });
+        callback_target_valid: callbackTargetValid,
+      }, ready ? 200 : 503);
     }
     if (request.method === "OPTIONS" && url.pathname === "/upload") {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
