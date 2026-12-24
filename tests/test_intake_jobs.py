@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import httpx
 import pytest
-
 from fastapi import HTTPException
 
-from app.main import app
 from app.api.v1.routes.intake_jobs import _owner_id
+from app.main import app
 
 
 @pytest.fixture
