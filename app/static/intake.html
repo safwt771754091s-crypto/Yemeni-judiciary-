@@ -288,7 +288,12 @@ async function login(){
     TOKEN = d.access_token;
     localStorage.setItem("lai_token", TOKEN);
     enterApp();
-  }catch(e){ show($("loginMsg"), e.message); }
+  }catch(e){
+    const detail = (e instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(e.message || ""))
+      ? "تعذر الاتصال بخادم المنصة. خدمة API قد لا تكون منشورة أو أن إعدادات CORS لا تسمح لهذا الرابط بالاتصال. لم يتم رفض كلمة المرور؛ يلزم فحص اتصال الخادم."
+      : (e.message || "تعذر تسجيل الدخول.");
+    show($("loginMsg"), detail);
+  }
   finally{ $("loginBtn").disabled = false; }
 }
 function show(el, msg){ el.textContent = msg; el.classList.remove("hide"); }
