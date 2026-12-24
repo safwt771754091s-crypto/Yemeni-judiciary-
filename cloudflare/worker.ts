@@ -111,7 +111,8 @@ export class JudiciaryApiContainer extends DurableObject<Env> {
         // Process liveness must not depend on downstream services. The full readiness
         // endpoint checks the intake callback, which intentionally still targets the
         // old Vercel preview until this API Worker is deployed. Waiting for readiness
-        // here creates a bootstrap deadlock and prevents the API from ever starting.\n        const response = await port.fetch("http://container/api/v1/health", {
+        // here creates a bootstrap deadlock and prevents the API from ever starting.
+        const response = await port.fetch("http://container/api/v1/health", {
           signal: AbortSignal.timeout(1500),
         });
         if (response.ok) {
