@@ -61,9 +61,13 @@ async function callback(env: Env, path: string, payload: unknown): Promise<void>
 
 function corsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("origin") || "";
+  // Permit only this repository's Vercel preview hostnames. Do not use a
+  // broad *.vercel.app rule: unrelated tenants must never gain upload access.
+  const isJudiciaryPreview =
+    /^https:\/\/yemeni-judiciary-(?:staging-)?git-[a-z0-9-]+-safwt771754091s-crypto\.vercel\.app$/.test(origin);
   const allowed = origin === "https://yemeni-judiciary.vercel.app" ||
     origin === "https://yemeni-judiciary-staging.vercel.app" ||
-    (origin.startsWith("https://yemeni-judiciary-staging-") && origin.endsWith(".vercel.app"));
+    isJudiciaryPreview;
   return allowed ? {
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "PUT, POST, OPTIONS",
