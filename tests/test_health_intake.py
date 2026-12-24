@@ -45,6 +45,7 @@ async def test_intake_readiness_accepts_configured_tesseract_worker(monkeypatch)
         "r2_binding": True,
         "auth_configured": True,
         "callback_configured": True,
+        "callback_target_valid": True,
         "ocr_dispatch": "cloudflare-api-tesseract",
     }
 
@@ -66,6 +67,7 @@ async def test_intake_readiness_rejects_missing_required_binding(monkeypatch):
         "r2_binding": True,
         "auth_configured": True,
         "callback_configured": False,
+        "callback_target_valid": False,
         "ocr_dispatch": "cloudflare-api-tesseract",
     }
 
@@ -73,3 +75,24 @@ async def test_intake_readiness_rejects_missing_required_binding(monkeypatch):
 
     assert result["available"] is False
     assert result["callback_configured"] is False
+
+
+@pytest.mark.asyncio
+async def test_intake_readiness_rejects_invalid_callback_target(monkeypatch):
+    monkeypatch.setattr(health.settings, "intake_queue_worker_url", "https://worker.example")
+    monkeypatch.setattr(health.settings, "intake_queue_token", "test-token")
+    monkeypatch.setattr(health.httpx, "AsyncClient", _Client)
+    _Client.payload = {
+        "status": "ready",
+        "queue_binding": True,
+        "r2_binding": True,
+        "auth_configured": True,
+        "callback_configured": True,
+        "callback_target_valid": False,
+        "ocr_dispatch": "cloudflare-api-tesseract",
+    }
+
+    result = await health._intake_worker_status()
+
+    assert result["available"] is False
+    assert result["callback_target_valid"] is False
