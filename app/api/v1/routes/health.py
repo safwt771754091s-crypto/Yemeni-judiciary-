@@ -53,7 +53,7 @@ async def _intake_worker_status() -> dict:
             if not response.is_success:
                 return {"configured": True, "available": False, "http_status": response.status_code}
             data = response.json()
-        required = ("queue_binding", "r2_binding", "auth_configured", "callback_configured")
+        required = ("queue_binding", "r2_binding", "auth_configured", "callback_configured", "callback_target_valid")
         checks = {name: data.get(name) is True for name in required}
         dispatch = data.get("ocr_dispatch")
         available = data.get("status") == "ready" and all(checks.values()) and dispatch == "cloudflare-api-tesseract"
@@ -74,7 +74,10 @@ async def readiness() -> dict:
     ocr = ocr_status()
     ocr["async_provider"] = intake_worker.get("ocr_dispatch") if intake_worker.get("available") else None
     ocr["async_available"] = bool(intake_worker.get("available"))
-    dependencies_ok = (db_ok or not settings.database_enabled) and (intake_worker["available"] or not intake_worker["configured"])
+    production = settings.app_env.strip().lower() == "production"
+    intake_ok = intake_worker["available"] or (not intake_worker["configured"] and not production)
+    ocr_ok = bool(ocr.get("available")) or (not settings.ocr_enabled and not production)
+    dependencies_ok = (db_ok or not settings.database_enabled) and intake_ok and ocr_ok
     return {
         "status": "ready" if dependencies_ok else "degraded",
         "database": {
