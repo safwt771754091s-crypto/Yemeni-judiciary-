@@ -32,7 +32,7 @@
   "vars": {
     "APP_ENV": "production",
     "CANONICAL_HOST": "yemeni-judiciary-api.albyysks.workers.dev",
-    "CORS_ALLOWED_ORIGINS": "https://yemeni-judiciary.vercel.app,https://yemeni-judiciary-staging-git-fix-38085f-safwt771754091s-crypto.vercel.app",
+    "CORS_ALLOWED_ORIGINS": "https://yemeni-judiciary.vercel.app,https://yemeni-judiciary-staging.vercel.app",
     "INTAKE_QUEUE_WORKER_URL": "https://yemeni-judiciary-intake.albyysks.workers.dev",
     "JUDICIARY_R2_BUCKET": "yemeni-judiciary-files",
     "JUDICIARY_R2_REGION": "auto",
