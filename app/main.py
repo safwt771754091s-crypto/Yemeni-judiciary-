@@ -193,7 +193,7 @@ def create_app() -> FastAPI:
         # the regex to this exact project and owner; never allow arbitrary
         # *.vercel.app origins. Keep explicit production/staging origins above.
         allow_origin_regex=(
-            r"https://yemeni-judiciary-(?:staging-)?git-[a-z0-9-]+-"
+            r"https://yemeni-judiciary-(?:staging-)?(?:git-[a-z0-9-]+|[a-z0-9]+)-"
             r"safwt771754091s-crypto\.vercel\.app"
             if settings.is_production else None
         ),
