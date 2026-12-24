@@ -8,9 +8,36 @@ on:
       - feat/cloudflare-native-intake-clean
     paths:
       - "workers/intake-queue/**"
+      - "cloudflare/**"
+      - "wrangler.jsonc"
+      - "Dockerfile"
       - "app/api/v1/routes/intake_jobs.py"
+      - "app/api/v1/routes/health.py"
+      - "app/core/config.py"
+      - "app/main.py"
+      - "app/services/document_extraction.py"
+      - "app/services/r2_storage.py"
       - "tests/test_intake_jobs.py"
       - "tests/test_pdf_queue_rendering.py"
+      - "tests/test_health_intake.py"
+      - ".github/workflows/intake-worker-check.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "workers/intake-queue/**"
+      - "cloudflare/**"
+      - "wrangler.jsonc"
+      - "Dockerfile"
+      - "app/api/v1/routes/intake_jobs.py"
+      - "app/api/v1/routes/health.py"
+      - "app/core/config.py"
+      - "app/main.py"
+      - "app/services/document_extraction.py"
+      - "app/services/r2_storage.py"
+      - "tests/test_intake_jobs.py"
+      - "tests/test_pdf_queue_rendering.py"
+      - "tests/test_health_intake.py"
       - ".github/workflows/intake-worker-check.yml"
   workflow_dispatch:
 
