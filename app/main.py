@@ -189,6 +189,14 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"] if not settings.is_production else settings.cors_origin_list,
+        # Vercel creates a unique hostname for every branch deployment. Restrict
+        # the regex to this exact project and owner; never allow arbitrary
+        # *.vercel.app origins. Keep explicit production/staging origins above.
+        allow_origin_regex=(
+            r"https://yemeni-judiciary-(?:staging-)?git-[a-z0-9-]+-"
+            r"safwt771754091s-crypto\\.vercel\\.app"
+            if settings.is_production else None
+        ),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
