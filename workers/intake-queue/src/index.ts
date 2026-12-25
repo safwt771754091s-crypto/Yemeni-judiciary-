@@ -1,8 +1,18 @@
+interface WorkersAiOcrResult {
+  answer?: string | null;
+}
+
+interface WorkersAiBinding {
+  run(model: string, inputs: Record<string, unknown>): Promise<WorkersAiOcrResult>;
+}
+
 export interface Env {
+  AI: WorkersAiBinding;
   INTAKE_QUEUE: Queue<IntakeQueueMessage>;
   INTAKE_FILES: R2Bucket;
   INTAKE_QUEUE_TOKEN: string;
   INTAKE_CALLBACK_URL: string;
+  VERCEL_AUTOMATION_BYPASS_SECRET?: string;
 }
 
 interface IntakePdfMessage {
@@ -40,19 +50,38 @@ function validUuid(value: unknown): value is string {
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
-async function callback(env: Env, path: string, payload: unknown): Promise<void> {
-  const base = env.INTAKE_CALLBACK_URL.replace(/\/$/, "");
-  const callbackHost = new URL(base).hostname;
-  if (callbackHost.endsWith(".vercel.app")) {
-    throw new Error("Intake callbacks must target the Cloudflare API, not Vercel");
+function callbackBase(env: Env): string {
+  const callback = new URL(env.INTAKE_CALLBACK_URL);
+  const host = callback.hostname.toLowerCase();
+  const allowedHost = host === "yemeni-judiciary.vercel.app" ||
+    host === "yemeni-judiciary-staging.vercel.app" ||
+    /^yemeni-judiciary-(?:staging-)?git-[a-z0-9-]+-safwt771754091s-crypto\\.vercel\\.app$/.test(host);
+  if (callback.protocol !== "https:" || !allowedHost ||
+      callback.username || callback.password || callback.search || callback.hash ||
+      (callback.pathname !== "/" && callback.pathname !== "")) {
+    throw new Error("INTAKE_CALLBACK_URL must be an approved HTTPS Yemeni Judiciary Vercel origin");
   }
+  return callback.origin;
+}
+
+function callbackHeaders(env: Env): Record<string, string> {
+  const headers: Record<string, string> = {
+    "authorization": `Bearer ${env.INTAKE_QUEUE_TOKEN}`,
+    "X-Intake-Worker-Token": env.INTAKE_QUEUE_TOKEN,
+    "content-type": "application/json",
+  };
+  if (env.VERCEL_AUTOMATION_BYPASS_SECRET) {
+    headers["x-vercel-protection-bypass"] = env.VERCEL_AUTOMATION_BYPASS_SECRET;
+    headers["x-vercel-set-bypass-cookie"] = "true";
+  }
+  return headers;
+}
+
+async function callback(env: Env, path: string, payload: unknown): Promise<void> {
+  const base = callbackBase(env);
   const response = await fetch(`${base}/api/v1/internal/intake-jobs${path}`, {
     method: "POST",
-    headers: {
-      "authorization": `Bearer ${env.INTAKE_QUEUE_TOKEN}`,
-      "X-Intake-Worker-Token": env.INTAKE_QUEUE_TOKEN,
-      "content-type": "application/json",
-    },
+    headers: callbackHeaders(env),
     body: JSON.stringify(payload),
   });
   if (!response.ok) throw new Error(`intake callback failed: HTTP ${response.status}`);
@@ -103,6 +132,34 @@ async function verifyUploadToken(token: string, secret: string): Promise<Record<
 
 function safeOwner(value: unknown): string {
   return typeof value === "string" ? value.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 100) : "";
+}
+
+function imageDataUri(bytes: ArrayBuffer, mime: string): string {
+  const data = new Uint8Array(bytes);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < data.length; offset += chunkSize) {
+    binary += String.fromCharCode(...data.subarray(offset, Math.min(offset + chunkSize, data.length)));
+  }
+  return `data:${mime};base64,${btoa(binary)}`;
+}
+
+async function transcribeArabicImage(env: Env, bytes: ArrayBuffer, mime: string): Promise<string> {
+  if (!env.AI) throw new Error("Cloudflare Workers AI binding is not configured");
+  if (mime !== "image/png" && mime !== "image/jpeg") {
+    throw new Error("OCR accepts PNG or JPEG page images only");
+  }
+  const result = await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", {
+    task: "query",
+    image: imageDataUri(bytes, mime),
+    question: "أنت محرك تعرّف ضوئي لمستند قضائي يمني. انسخ جميع الكلمات الظاهرة حرفياً وباللغة الأصلية، مع الحفاظ على ترتيب الأسطر والأرقام والتواريخ وأسماء الأشخاص وأرقام القضايا والمواد القانونية. لا تلخص ولا تشرح ولا تستنتج ولا تضف نصاً غير ظاهر. ضع [غير مقروء] فقط مكان الجزء الذي يتعذر تمييزه. أعد النص المستخرج فقط دون مقدمة أو خاتمة.",
+    reasoning: false,
+    temperature: 0,
+    max_tokens: 8192,
+  });
+  const extracted = typeof result?.answer === "string" ? result.answer.trim() : "";
+  if (!extracted) throw new Error("Cloudflare Workers AI returned empty OCR text");
+  return extracted;
 }
 
 async function uploadIntakeObject(request: Request, env: Env, url: URL): Promise<Response> {
@@ -281,19 +338,13 @@ async function processPdf(message: IntakePdfMessage, env: Env): Promise<void> {
       message.file_index < 0 || message.file_index > 9 ||
       typeof message.object_key !== "string" || !message.object_key.startsWith("intake/") ||
       message.object_key.includes("..")) throw new Error("invalid PDF queue message");
-  const base = env.INTAKE_CALLBACK_URL.replace(/\/$/, "");
-  const callbackHost = new URL(base).hostname;
-  if (callbackHost.endsWith(".vercel.app")) {
-    throw new Error("PDF rendering must run in the Cloudflare API container, not Vercel");
-  }
+  const base = callbackBase(env);
   const response = await fetch(`${base}/api/v1/internal/intake-jobs/render`, {
     method: "POST",
     headers: {
-      "Authorization": `Bearer ${env.INTAKE_QUEUE_TOKEN}`,
-      "X-Intake-Worker-Token": env.INTAKE_QUEUE_TOKEN,
+      ...callbackHeaders(env),
       "X-Intake-Job": message.job_id,
       "X-Intake-File": String(message.file_index),
-      "Content-Type": "application/json",
     },
   });
   if (!response.ok) throw new Error(`PDF rendering failed: HTTP ${response.status}`);
@@ -346,24 +397,15 @@ async function processPage(message: IntakePageMessage, env: Env): Promise<void> 
   const object = await env.INTAKE_FILES.get(message.page_image_key);
   if (!object || object.size < 1 || object.size > 12 * 1024 * 1024) throw new Error("rendered page image missing or too large");
   const bytes = await object.arrayBuffer();
-  const base = env.INTAKE_CALLBACK_URL.replace(/\/$/, "");
-  const callbackHost = new URL(base).hostname;
-  if (callbackHost.endsWith(".vercel.app")) {
-    throw new Error("Intake OCR must run in the Cloudflare API container, not Vercel");
-  }
-  const response = await fetch(`${base}/api/v1/internal/intake-jobs/ocr`, {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${env.INTAKE_QUEUE_TOKEN}`,
-      "X-Intake-Worker-Token": env.INTAKE_QUEUE_TOKEN,
-      "X-Intake-Job": message.job_id,
-      "X-Intake-File": String(message.file_index),
-      "X-Intake-Page": String(message.page_index),
-      "Content-Type": "image/png",
-    },
-    body: bytes,
+  const extractedText = await transcribeArabicImage(
+    env, bytes, object.httpMetadata?.contentType || "image/png",
+  );
+  await callback(env, "/page", {
+    job_id: message.job_id,
+    file_index: message.file_index,
+    page_index: message.page_index,
+    extracted_text: extractedText,
   });
-  if (!response.ok) throw new Error(`Cloudflare Tesseract OCR failed: HTTP ${response.status}`);
   await env.INTAKE_FILES.delete(message.page_image_key);
 }
 
@@ -372,24 +414,22 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       let callbackTargetValid = false;
-      if (env.INTAKE_CALLBACK_URL) {
-        try {
-          const callback = new URL(env.INTAKE_CALLBACK_URL);
-          callbackTargetValid = callback.protocol === "https:" &&
-            !callback.hostname.endsWith(".vercel.app") &&
-            callback.hostname !== url.hostname;
-        } catch {
-          callbackTargetValid = false;
-        }
+      try {
+        callbackBase(env);
+        callbackTargetValid = true;
+      } catch {
+        callbackTargetValid = false;
       }
+      const aiBinding = Boolean(env.AI);
       const configured = Boolean(env.INTAKE_QUEUE && env.INTAKE_FILES &&
-        env.INTAKE_QUEUE_TOKEN && env.INTAKE_CALLBACK_URL);
+        env.INTAKE_QUEUE_TOKEN && env.INTAKE_CALLBACK_URL && aiBinding);
       const ready = configured && callbackTargetValid;
       return json({
         status: ready ? "ready" : "degraded",
         queue_binding: Boolean(env.INTAKE_QUEUE),
         r2_binding: Boolean(env.INTAKE_FILES),
-        ocr_dispatch: "cloudflare-api-tesseract",
+        ai_binding: aiBinding,
+        ocr_dispatch: "cloudflare-workers-ai-moondream",
         auth_configured: Boolean(env.INTAKE_QUEUE_TOKEN),
         callback_configured: Boolean(env.INTAKE_CALLBACK_URL),
         callback_target_valid: callbackTargetValid,
@@ -425,6 +465,19 @@ export default {
     if (request.method === "GET" && url.pathname === "/download") {
       try { return await downloadCaseDocument(request, env, url); }
       catch (error) { return json({ error: error instanceof Error ? error.message : "download failed" }, 502); }
+    }
+    if (request.method === "POST" && url.pathname === "/ocr-image") {
+      if (!authorized(request, env.INTAKE_QUEUE_TOKEN)) return json({ error: "unauthorized" }, 401);
+      const mime = request.headers.get("content-type")?.split(";", 1)[0].toLowerCase() || "";
+      if (mime !== "image/png" && mime !== "image/jpeg") return json({ error: "OCR image must be PNG or JPEG" }, 415);
+      const bytes = await request.arrayBuffer();
+      if (!bytes.byteLength || bytes.byteLength > 12 * 1024 * 1024) return json({ error: "OCR image is empty or too large" }, 413);
+      try {
+        const text = await transcribeArabicImage(env, bytes, mime);
+        return json({ text, engine: "cloudflare-workers-ai-moondream" });
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message : "OCR failed" }, 502);
+      }
     }
     if (request.method === "POST" && url.pathname === "/enqueue-pdf") {
       try { return await inspectAndEnqueue(request, env); }
