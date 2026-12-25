@@ -266,6 +266,9 @@
 </div>
 
 <script>
+const API_BASE = (document.querySelector('meta[name="legal-api-base"]')?.content ||
+  window.LEGAL_API_BASE || "").replace(/\/$/, "");
+const apiUrl = (path) => API_BASE + path;
 const $ = (id) => document.getElementById(id);
 let TOKEN = localStorage.getItem("lai_token") || "";
 let FILES = [];
@@ -277,7 +280,7 @@ async function login(){
   if(!u || !p){ show($("loginMsg"), "أدخل اسم المستخدم وكلمة المرور"); return; }
   $("loginBtn").disabled = true;
   try{
-    const r = await fetch("/api/v1/auth/login", {method:"POST",
+    const r = await fetch(apiUrl("/api/v1/auth/login"), {method:"POST",
       headers:{"Content-Type":"application/json"},
       body: JSON.stringify({username:u, password:p})});
     const d = await r.json();
@@ -285,13 +288,18 @@ async function login(){
     TOKEN = d.access_token;
     localStorage.setItem("lai_token", TOKEN);
     enterApp();
-  }catch(e){ show($("loginMsg"), e.message); }
+  }catch(e){
+    const detail = (e instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(e.message || ""))
+      ? "تعذر الاتصال بخادم المنصة. خدمة API قد لا تكون منشورة أو أن إعدادات CORS لا تسمح لهذا الرابط بالاتصال. لم يتم رفض كلمة المرور؛ يلزم فحص اتصال الخادم."
+      : (e.message || "تعذر تسجيل الدخول.");
+    show($("loginMsg"), detail);
+  }
   finally{ $("loginBtn").disabled = false; }
 }
 function show(el, msg){ el.textContent = msg; el.classList.remove("hide"); }
 function logout(){
   TOKEN=""; localStorage.removeItem("lai_token");
-  fetch("/api/v1/auth/logout", {method:"POST"});
+  fetch(apiUrl("/api/v1/auth/logout"), {method:"POST"});
   $("app").classList.add("hide"); $("loginCard").classList.remove("hide");
 }
 
@@ -302,7 +310,7 @@ function enterApp(){
 }
 async function loadOcr(){
   try{
-    const r = await fetch("/api/v1/cases/lexicon", {headers: auth()});
+    const r = await fetch(apiUrl("/api/v1/cases/lexicon"), {headers: auth()});
     const d = await r.json();
     const ocr = d.ocr || {};
     if(!ocr.available){
@@ -367,6 +375,40 @@ document.querySelectorAll(".tabs button").forEach(b=>{
 $("go").onclick = () => run(true);
 $("goNoJudge").onclick = () => run(false);
 
+async function waitForPdfOcr(objectKeys){
+  const start = Date.now();
+  const created = await fetch(apiUrl("/api/v1/cases/intake/jobs"), {
+    method:"POST",
+    headers:{...auth(), "Content-Type":"application/json"},
+    body:JSON.stringify({object_keys:objectKeys})
+  });
+  const job = await created.json().catch(()=>({}));
+  if(!created.ok || !job.job_id)
+    throw new Error(job.detail || "تعذر بدء مهمة استخراج PDF في الخلفية.");
+  while(Date.now() - start < 12 * 60 * 1000){
+    const response = await fetch(apiUrl("/api/v1/cases/intake/jobs/") + encodeURIComponent(job.job_id), {
+      headers:auth(), cache:"no-store"
+    });
+    const state = await response.json().catch(()=>({}));
+    if(!response.ok) throw new Error(state.detail || "تعذرت متابعة مهمة استخراج النص.");
+    const total = Number(state.total_pages || 0);
+    const done = Number(state.processed_pages || 0);
+    $("spin").innerHTML = '<span class="spin"></span>' +
+      (total ? `جارٍ التعرّف الضوئي على الصفحات: ${done} من ${total}…` : "جارٍ تجهيز صفحات ملف PDF…");
+    if(state.status === "completed" || state.status === "failed"){
+      const extracted = String(state.extracted_text || "").trim();
+      const failed = (state.page_errors || []).map(x =>
+        "الملف " + (Number(x.file_index)+1) + "، الصفحة " + (Number(x.page_index)+1) + ": " + (x.error || "فشل OCR")
+      );
+      if(!extracted)
+        throw new Error("انتهت مهمة OCR دون نص مستخرج." + (failed.length ? " " + failed.join("؛ ") : ""));
+      return {text:extracted, warnings:failed};
+    }
+    await new Promise(resolve=>setTimeout(resolve,2000));
+  }
+  throw new Error("ما زالت مهمة OCR قيد المعالجة. أعد فتح الصفحة وتحقق من حالة المهمة قبل إعادة رفع الملف.");
+}
+
 async function run(withJudgment){
   $("err").classList.add("hide");
   $("results").classList.add("hide");
@@ -378,25 +420,42 @@ async function run(withJudgment){
   $("go").disabled = $("goNoJudge").disabled = true;
   try{
     const fd = new FormData();
+    const uploadedKeys = [];
     for(const f of FILES){
       if(f.size < 1 || f.size > 25 * 1024 * 1024) throw new Error("حجم الملف غير مسموح: " + f.name);
       const presignForm = new FormData();
       presignForm.append("filename", f.name);
       presignForm.append("content_type", f.type || "application/octet-stream");
       presignForm.append("size", String(f.size));
-      const pr = await fetch("/api/v1/cases/uploads/presign", {method:"POST", headers:auth(), body:presignForm});
+      const pr = await fetch(apiUrl("/api/v1/cases/uploads/presign"), {method:"POST", headers:auth(), body:presignForm});
       const pd = await pr.json().catch(()=>({}));
       if(!pr.ok || !pd.url || !pd.key) throw new Error(pd.detail || "تعذر تجهيز رفع " + f.name);
       const put = await fetch(pd.url, {method:"PUT", headers:{"Content-Type":pd.content_type}, body:f});
       if(!put.ok) throw new Error("فشل رفع الملف إلى التخزين الآمن: " + f.name + " (HTTP " + put.status + ")");
-      fd.append("uploaded_file_keys", pd.key);
+      uploadedKeys.push(pd.key);
     }
-    const t = $("text").value.trim(); if(t) fd.append("text", t);
+
+    let caseText = $("text").value.trim();
+    let ocrWarnings = [];
+    const pdfOnly = FILES.length > 0 && FILES.every(f =>
+      f.type === "application/pdf" || /\.pdf$/i.test(f.name)
+    );
+    if(pdfOnly){
+      const extracted = await waitForPdfOcr(uploadedKeys);
+      caseText = [caseText, extracted.text].filter(Boolean).join("\n\n");
+      ocrWarnings = extracted.warnings;
+      $("text").value = caseText;
+      FILES = [];
+      renderFiles();
+    }else{
+      for(const key of uploadedKeys) fd.append("uploaded_file_keys", key);
+    }
+    if(caseText) fd.append("text", caseText);
     if($("declared").value) fd.append("declared_case_type", $("declared").value);
     if($("caseNumber").value.trim()) fd.append("case_number", $("caseNumber").value.trim());
     if($("courtName").value.trim()) fd.append("court_name", $("courtName").value.trim());
     fd.append("generate_judgment", withJudgment ? "true" : "false");
-    const r = await fetch("/api/v1/cases/intake", {method:"POST", headers:auth(), body:fd});
+    const r = await fetch(apiUrl("/api/v1/cases/intake"), {method:"POST", headers:auth(), body:fd});
     const raw = await r.text();
     let d = {};
     try { d = raw ? JSON.parse(raw) : {}; } catch { /* proxy error response */ }
@@ -407,6 +466,10 @@ async function run(withJudgment){
     }
     if(!d || typeof d !== "object" || !d.classification || !d.details)
       throw new Error("استجابة الخادم غير مكتملة؛ لم تُعتمد أي نتيجة.");
+    if(ocrWarnings.length){
+      d.warnings = Array.isArray(d.warnings) ? d.warnings : [];
+      d.warnings.push("استخراج OCR جزئي؛ الصفحات التي لم تُقرأ: " + ocrWarnings.join("؛ "));
+    }
     render(d);
     $("results").classList.remove("hide");
     document.querySelector('.tabs button[data-tab="tab-class"]').click();
@@ -589,7 +652,7 @@ $("p").addEventListener("keydown", e => { if(e.key==="Enter") login(); });
 $("logout").onclick = logout;
 // The server already gated this page, so a session exists either as a stored
 // token or as the session cookie; confirm it before showing the app.
-fetch("/api/v1/auth/me", {headers: auth()}).then(r => r.ok ? enterApp() : logout()).catch(logout);
+fetch(apiUrl("/api/v1/auth/me"), {headers: auth()}).then(r => r.ok ? enterApp() : logout()).catch(logout);
 </script>
 <script src="/ui/install.js"></script>
 </body>

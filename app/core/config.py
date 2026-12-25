@@ -132,6 +132,7 @@ class Settings(BaseSettings):
     # These names intentionally do not overlap legacy AWS_* variables.
     judiciary_r2_access_key_id: str | None = None
     judiciary_r2_secret_access_key: str | None = None
+    judiciary_r2_session_token: str | None = None
     judiciary_r2_endpoint: str | None = None
     judiciary_r2_bucket: str = "yemeni-judiciary-files"
     judiciary_r2_region: str = "auto"
@@ -157,6 +158,11 @@ class Settings(BaseSettings):
     ocr_service_timeout_seconds: float = 25.0
     # Prefer the private local vision OCR worker over API-container Tesseract.
     ocr_remote_primary: bool = False
+
+    # --- asynchronous PDF intake worker ---
+    intake_queue_worker_url: str | None = None
+    intake_queue_token: str | None = None
+    intake_callback_token: str | None = None
     # A PDF page whose embedded text layer yields fewer characters than this is
     # re-read with OCR (typical of scanned filings).
     pdf_text_min_chars: int = 80
@@ -218,6 +224,8 @@ class Settings(BaseSettings):
     #: next deploy without anyone having to reach the Vercel dashboard. Override it
     #: (or clear it) with CANONICAL_HOST for a self-hosted or preview deployment.
     canonical_host: str | None = "yemeni-judiciary.vercel.app"
+    # Exact browser origins allowed when the UI and API are hosted separately.
+    cors_allowed_origins: str = ""
     #: Extra hostnames that must redirect to ``canonical_host``. Listed explicitly so
     #: a Vercel preview URL - a different host every time - keeps working. Stored as
     #: a comma-separated string because pydantic-settings parses a list field as
@@ -259,11 +267,15 @@ class Settings(BaseSettings):
     @field_validator(
         "judiciary_r2_access_key_id",
         "judiciary_r2_secret_access_key",
+        "judiciary_r2_session_token",
         "judiciary_r2_endpoint",
         "llm_api_key",
         "gemini_api_key",
         "ocr_service_url",
         "ocr_service_token",
+        "intake_queue_worker_url",
+        "intake_queue_token",
+        "intake_callback_token",
         "n8n_hmac_secret",
         "owner_email",
         "app_base_url",
@@ -340,6 +352,11 @@ class Settings(BaseSettings):
     @property
     def database_enabled(self) -> bool:
         return bool(self.database_url)
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        """Exact origins allowed to call the API from a separate frontend host."""
+        return [part.strip().rstrip("/") for part in self.cors_allowed_origins.split(",") if part.strip()]
 
     @property
     def redirect_host_names(self) -> set[str]:

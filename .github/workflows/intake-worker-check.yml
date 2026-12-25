@@ -1,0 +1,61 @@
+name: Intake OCR worker validation
+
+on:
+  push:
+    branches:
+      - fix/async-intake-queue
+      - feat/cloudflare-native-intake-v2
+      - feat/cloudflare-native-intake-clean
+    paths:
+      - "workers/intake-queue/**"
+      - "app/api/v1/routes/intake_jobs.py"
+      - "app/api/v1/routes/health.py"
+      - "app/core/config.py"
+      - "app/main.py"
+      - "app/services/document_extraction.py"
+      - "app/services/r2_storage.py"
+      - "tests/test_intake_jobs.py"
+      - "tests/test_pdf_queue_rendering.py"
+      - "tests/test_health_intake.py"
+      - ".github/workflows/intake-worker-check.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "workers/intake-queue/**"
+      - "app/api/v1/routes/intake_jobs.py"
+      - "app/api/v1/routes/health.py"
+      - "app/core/config.py"
+      - "app/main.py"
+      - "app/services/document_extraction.py"
+      - "app/services/r2_storage.py"
+      - "tests/test_intake_jobs.py"
+      - "tests/test_pdf_queue_rendering.py"
+      - "tests/test_health_intake.py"
+      - ".github/workflows/intake-worker-check.yml"
+  workflow_dispatch:
+
+jobs:
+  worker-dry-run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bundle and validate Cloudflare Worker without deploying
+        run: npx --yes wrangler@4 deploy --dry-run --outdir=/tmp/intake-worker-build --config=workers/intake-queue/wrangler.toml
+
+  pdf-render-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install application dependencies and pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest pytest-asyncio pytest-timeout
+      - name: Test PDF page rendering and intake routing
+        run: python -m pytest -q tests/test_pdf_queue_rendering.py tests/test_intake_jobs.py
