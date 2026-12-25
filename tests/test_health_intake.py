@@ -1,4 +1,4 @@
-"""Readiness contract tests for the Cloudflare Tesseract intake worker."""
+"""Readiness contract tests for the Cloudflare Workers AI intake worker."""
 from __future__ import annotations
 
 from typing import ClassVar
@@ -30,7 +30,7 @@ class _Client:
     async def __aexit__(self, *args):
         return None
 
-    async def get(self, _url: str):
+    async def get(self, _url: str, **kwargs):
         return _Response(self.payload)
 
 
@@ -99,3 +99,24 @@ async def test_intake_readiness_rejects_invalid_callback_target(monkeypatch):
 
     assert result["available"] is False
     assert result["callback_target_valid"] is False
+
+@pytest.mark.asyncio
+async def test_intake_readiness_rejects_missing_ai_binding(monkeypatch):
+    monkeypatch.setattr(health.settings, "intake_queue_worker_url", "https://worker.example")
+    monkeypatch.setattr(health.settings, "intake_queue_token", "test-token")
+    monkeypatch.setattr(health.httpx, "AsyncClient", _Client)
+    _Client.payload = {
+        "status": "ready",
+        "queue_binding": True,
+        "r2_binding": True,
+        "ai_binding": False,
+        "auth_configured": True,
+        "callback_configured": True,
+        "callback_target_valid": True,
+        "ocr_dispatch": "cloudflare-workers-ai-moondream",
+    }
+
+    result = await health._intake_worker_status()
+
+    assert result["available"] is False
+    assert result["ai_binding"] is False
