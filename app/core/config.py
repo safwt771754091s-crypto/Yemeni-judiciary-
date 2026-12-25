@@ -147,17 +147,9 @@ class Settings(BaseSettings):
     ocr_languages: str = "ara+eng"
     ocr_dpi: int = 300
     ocr_psm: int = 6
-    # Gemini Vision is the serverless OCR fallback when Tesseract is unavailable.
-    gemini_api_key: str | None = None
-    gemini_ocr_model: str = "gemini-3.8-flash"
-    gemini_ocr_timeout_seconds: float = 45.0
-    # Private stateless Docker OCR worker (used on serverless hosts without Tesseract).
-    ocr_service_url: str | None = None
-    ocr_service_token: str | None = None
-    # Bound remote OCR waits so a sleeping free worker cannot stall every PDF page.
+    # Hosted OCR runs through the Cloudflare intake Worker and Workers AI binding.
+    # Local Tesseract is retained only as an optional self-hosted fallback.
     ocr_service_timeout_seconds: float = 25.0
-    # Prefer the private local vision OCR worker over API-container Tesseract.
-    ocr_remote_primary: bool = False
 
     # --- asynchronous PDF intake worker ---
     intake_queue_worker_url: str | None = None
@@ -270,9 +262,6 @@ class Settings(BaseSettings):
         "judiciary_r2_session_token",
         "judiciary_r2_endpoint",
         "llm_api_key",
-        "gemini_api_key",
-        "ocr_service_url",
-        "ocr_service_token",
         "intake_queue_worker_url",
         "intake_queue_token",
         "intake_callback_token",
