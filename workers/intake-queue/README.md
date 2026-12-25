@@ -55,7 +55,7 @@ The synchronous image OCR endpoint `/ocr-image` uses the same authenticated Work
 1. Deploy the Vercel branch preview and verify `/api/v1/health/ready`.
 2. Deploy the Worker with the `AI`, R2, and Queue bindings; preserve the existing bucket and queue.
 3. Set the Worker callback origin to the matching Vercel Preview URL and configure the shared token in both systems.
-4. Confirm Worker `/health` reports `cloudflare-workers-ai-moondream`, `ai_binding=true`, and a valid callback target.
+4. Confirm Worker `/health/auth` accepts the shared token and reports `cloudflare-workers-ai-moondream`, `ai_binding=true`, and a valid callback target.
 5. Upload a small scanned Arabic PDF using an authenticated test account.
 6. Verify the complete path: R2 source object → Neon job → Vercel PDF render → R2 page images → Cloudflare Queue → Workers AI OCR → Vercel callback → Neon extracted text → UI.
 7. Verify retry behavior, duplicate callbacks, job ownership isolation, and that a blank OCR response is reported as a page failure rather than successful extraction.
