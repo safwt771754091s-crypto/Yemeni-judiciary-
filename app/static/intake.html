@@ -267,7 +267,7 @@
 
 <script>
 const API_BASE = (document.querySelector('meta[name="legal-api-base"]')?.content ||
-  window.LEGAL_API_BASE || "https://yemeni-judiciary-api.albyysks.workers.dev").replace(/\/$/, "");
+  window.LEGAL_API_BASE || "").replace(/\/$/, "");
 const apiUrl = (path) => API_BASE + path;
 const $ = (id) => document.getElementById(id);
 let TOKEN = localStorage.getItem("lai_token") || "";
