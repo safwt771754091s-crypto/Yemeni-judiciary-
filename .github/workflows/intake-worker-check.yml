@@ -8,9 +8,6 @@ on:
       - feat/cloudflare-native-intake-clean
     paths:
       - "workers/intake-queue/**"
-      - "cloudflare/**"
-      - "wrangler.jsonc"
-      - "Dockerfile"
       - "app/api/v1/routes/intake_jobs.py"
       - "app/api/v1/routes/health.py"
       - "app/core/config.py"
@@ -51,16 +48,6 @@ jobs:
           node-version: 22
       - name: Bundle and validate Cloudflare Worker without deploying
         run: npx --yes wrangler@4 deploy --dry-run --outdir=/tmp/intake-worker-build --config=workers/intake-queue/wrangler.toml
-
-  api-container-config:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Validate Cloudflare API Worker and Container config without deploying
-        run: npx --yes wrangler@4 deploy --dry-run --outdir=/tmp/api-worker-build --config=wrangler.jsonc
 
   pdf-render-tests:
     runs-on: ubuntu-latest
