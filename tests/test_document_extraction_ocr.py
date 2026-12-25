@@ -199,7 +199,6 @@ class TestNoGeminiFallback:
         from app.core.config import settings
         from app.services import document_extraction as extraction
 
-        monkeypatch.setattr(settings, "gemini_api_key", "legacy-key")
         monkeypatch.setattr(settings, "intake_queue_worker_url", None)
         monkeypatch.setattr(settings, "intake_queue_token", None)
         monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
