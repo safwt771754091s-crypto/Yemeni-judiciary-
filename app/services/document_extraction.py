@@ -466,7 +466,7 @@ def _extract_image(data: bytes, result: ExtractionResult) -> None:
         return
     if not _ocr_available():
         result.error = (
-            "لا يوجد محرّك OCR جاهز على الخادم؛ يلزم Tesseract مع اللغة العربية أو GEMINI_API_KEY."
+            "لا يوجد محرّك OCR جاهز؛ يلزم اتصال Cloudflare Workers AI أو تثبيت Tesseract العربي محلياً."
         )
         return
     from PIL import Image
