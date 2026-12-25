@@ -23,9 +23,6 @@ on:
       - main
     paths:
       - "workers/intake-queue/**"
-      - "cloudflare/**"
-      - "wrangler.jsonc"
-      - "Dockerfile"
       - "app/api/v1/routes/intake_jobs.py"
       - "app/api/v1/routes/health.py"
       - "app/core/config.py"
