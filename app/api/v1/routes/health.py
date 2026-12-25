@@ -53,10 +53,17 @@ async def _intake_worker_status() -> dict:
             if not response.is_success:
                 return {"configured": True, "available": False, "http_status": response.status_code}
             data = response.json()
-        required = ("queue_binding", "r2_binding", "auth_configured", "callback_configured", "callback_target_valid")
+        required = (
+            "queue_binding", "r2_binding", "ai_binding", "auth_configured",
+            "callback_configured", "callback_target_valid",
+        )
         checks = {name: data.get(name) is True for name in required}
         dispatch = data.get("ocr_dispatch")
-        available = data.get("status") == "ready" and all(checks.values()) and dispatch == "cloudflare-api-tesseract"
+        available = (
+            data.get("status") == "ready"
+            and all(checks.values())
+            and dispatch == "cloudflare-workers-ai-moondream"
+        )
         return {
             "configured": True,
             "available": available,
