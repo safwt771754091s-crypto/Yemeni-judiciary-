@@ -76,11 +76,10 @@ class Settings(BaseSettings):
     llm_embeddings_timeout_seconds: float = 60.0
 
     # --- llm ---
-    llm_provider: Literal["mock", "openai", "anthropic", "openai_compatible", "gemini"] = "mock"
+    llm_provider: Literal["mock", "openai", "anthropic", "openai_compatible"] = "mock"
     llm_model: str = "gpt-4o"
     llm_api_key: str | None = None
     llm_base_url: str | None = None
-    gemini_llm_model: str = "gemini-3.8-flash"
     llm_temperature: float = 0.0
     llm_max_tokens: int = 4096
     # Optional provider-specific fields for OpenAI-compatible gateways.
@@ -147,17 +146,9 @@ class Settings(BaseSettings):
     ocr_languages: str = "ara+eng"
     ocr_dpi: int = 300
     ocr_psm: int = 6
-    # Gemini Vision is the serverless OCR fallback when Tesseract is unavailable.
-    gemini_api_key: str | None = None
-    gemini_ocr_model: str = "gemini-3.8-flash"
-    gemini_ocr_timeout_seconds: float = 45.0
-    # Private stateless Docker OCR worker (used on serverless hosts without Tesseract).
-    ocr_service_url: str | None = None
-    ocr_service_token: str | None = None
-    # Bound remote OCR waits so a sleeping free worker cannot stall every PDF page.
+    # Hosted OCR runs through the Cloudflare intake Worker and Workers AI binding.
+    # Local Tesseract is retained only as an optional self-hosted fallback.
     ocr_service_timeout_seconds: float = 25.0
-    # Prefer the private local vision OCR worker over API-container Tesseract.
-    ocr_remote_primary: bool = False
 
     # --- asynchronous PDF intake worker ---
     intake_queue_worker_url: str | None = None
@@ -270,9 +261,6 @@ class Settings(BaseSettings):
         "judiciary_r2_session_token",
         "judiciary_r2_endpoint",
         "llm_api_key",
-        "gemini_api_key",
-        "ocr_service_url",
-        "ocr_service_token",
         "intake_queue_worker_url",
         "intake_queue_token",
         "intake_callback_token",
@@ -321,12 +309,6 @@ class Settings(BaseSettings):
         per-instance in-memory store and every account disappears on a cold
         start.
         """
-        self.gemini_api_key = (
-            self.gemini_api_key
-            or os.environ.get("GEMINI_API_KEY")
-            or os.environ.get("GOOGLE_API_KEY")
-            or None
-        )
         for name in (
             "NEON_DATABASE_URL",
             "DATABASE_URL",

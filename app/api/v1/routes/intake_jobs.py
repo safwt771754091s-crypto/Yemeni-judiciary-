@@ -241,7 +241,7 @@ async def render_job_pdf(
     x_intake_job: Annotated[str | None, Header(alias="X-Intake-Job")] = None,
     x_intake_file: Annotated[str | None, Header(alias="X-Intake-File")] = None,
 ) -> dict[str, Any]:
-    """Render one queued PDF inside the Cloudflare API container, outside the upload request."""
+    """Render one queued PDF in the Vercel FastAPI function, outside the upload request."""
     _require_callback_token(x_intake_worker_token)
     try:
         job_id = uuid.UUID(str(x_intake_job))
@@ -292,7 +292,7 @@ async def ocr_job_page(
     x_intake_file: Annotated[str | None, Header(alias="X-Intake-File")] = None,
     x_intake_page: Annotated[str | None, Header(alias="X-Intake-Page")] = None,
 ) -> dict[str, bool]:
-    """Run Arabic Tesseract OCR inside the Cloudflare API container."""
+    """Legacy authenticated local-Tesseract callback; queue OCR uses Workers AI."""
     _require_callback_token(x_intake_worker_token)
     try:
         job_id = uuid.UUID(str(x_intake_job))

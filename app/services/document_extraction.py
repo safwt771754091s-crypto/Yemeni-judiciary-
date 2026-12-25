@@ -9,7 +9,7 @@ Extraction strategy, per format:
 
 * PDF - the embedded text layer is used when it is substantial. Pages whose text
   layer is empty or tiny (a scanned page) are rendered at ``OCR_DPI`` and passed
-  to Tesseract with the Arabic model. This per-page decision matters: mixed
+  to the authenticated Cloudflare Workers AI vision OCR route. This per-page decision matters: mixed
   filings (a typed cover sheet stapled to scanned annexes) are common, and
   OCR-ing a page that already has good text only degrades it.
 * Images (png/jpg/tiff/bmp/webp) - OCR directly.
@@ -100,42 +100,41 @@ def _tesseract_available() -> bool:
         return False
 
 
-def _gemini_available() -> bool:
-    return bool(settings.gemini_api_key)
-
-
 def _remote_ocr_available() -> bool:
-    return bool(settings.ocr_service_url and settings.ocr_service_token)
+    """The authenticated Cloudflare Worker is the hosted OCR provider."""
+    return bool(settings.intake_queue_worker_url and settings.intake_queue_token)
 
 
 def _remote_ocr_health() -> dict[str, object]:
-    """Probe the configured private OCR worker instead of trusting its URL alone."""
+    """Verify the deployed Cloudflare Worker, AI binding, and OCR model route."""
     import json
     import urllib.request
 
     if not _remote_ocr_available():
         return {"configured": False, "available": False}
 
-    base = str(settings.ocr_service_url).rstrip("/")
-    request = urllib.request.Request(base + "/health", method="GET")
+    base = str(settings.intake_queue_worker_url).rstrip("/")
+    request = urllib.request.Request(
+        base + "/health/auth",
+        headers={"Authorization": f"Bearer {settings.intake_queue_token}"},
+        method="GET",
+    )
     try:
         timeout = min(max(float(settings.ocr_service_timeout_seconds), 1.0), 3.0)
         with urllib.request.urlopen(request, timeout=timeout) as response:
             payload = json.loads(response.read().decode("utf-8"))
-        if not isinstance(payload, dict) or payload.get("ok") is not True:
-            return {
-                "configured": True,
-                "available": False,
-                "error": "worker_not_ready",
-            }
+        ready = (
+            isinstance(payload, dict)
+            and payload.get("status") == "ready"
+            and payload.get("ai_binding") is True
+            and payload.get("ocr_dispatch") == "cloudflare-workers-ai-moondream"
+        )
         return {
             "configured": True,
-            "available": True,
-            "service": payload.get("service", "private-ocr"),
-            "engine": payload.get("engine"),
-            "model": payload.get("model"),
-            "model_available": payload.get("model_available"),
-            "tesseract_fallback_available": payload.get("tesseract_fallback_available"),
+            "available": ready,
+            "service": "cloudflare-workers-ai",
+            "engine": payload.get("ocr_dispatch") if isinstance(payload, dict) else None,
+            "error": None if ready else "worker_not_ready",
         }
     except Exception as exc:
         return {
@@ -146,9 +145,7 @@ def _remote_ocr_health() -> dict[str, object]:
 
 
 def _ocr_available() -> bool:
-    return settings.ocr_enabled and (
-        _tesseract_available() or _remote_ocr_available() or _gemini_available()
-    )
+    return settings.ocr_enabled and (_tesseract_available() or _remote_ocr_available())
 
 
 def ocr_status() -> dict[str, object]:
@@ -172,12 +169,10 @@ def ocr_status() -> dict[str, object]:
         "available": False,
     }
     if remote_health.get("available"):
-        engines.append("private-ocr")
-    if _gemini_available():
-        engines.append("gemini-vision")
+        engines.insert(0, "cloudflare-workers-ai")
     configured_engines = list(engines)
     if remote_health.get("configured") and not remote_health.get("available"):
-        configured_engines.append("private-ocr (غير مستجيب)")
+        configured_engines.append("cloudflare-workers-ai (غير مستجيب)")
     return {
         "enabled": True,
         "available": bool(engines),
@@ -190,91 +185,17 @@ def ocr_status() -> dict[str, object]:
         "error": (
             None
             if engines
-            else "لا يوجد محرّك OCR متحقق من جاهزيته: افحص خدمة OCR الخاصة أو إعداد Gemini أو Tesseract العربي."
+            else "لا يوجد محرّك OCR متحقق من جاهزيته: افحص Cloudflare Workers AI أو Tesseract العربي."
         ),
     }
 
 
-def _gemini_ocr_image(image: object) -> str:
-    """Transcribe a scanned court page with Gemini Vision (server-side only)."""
-    import base64
-    import json
-    import urllib.error
-    import urllib.request
-
-    from PIL import Image
-
-    if not settings.gemini_api_key:
-        raise RuntimeError("Gemini OCR is not configured")
-    prepared = image.convert("RGB") if getattr(image, "mode", "RGB") != "RGB" else image.copy()
-    prepared.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
-    buffer = io.BytesIO()
-    prepared.save(buffer, format="JPEG", quality=88, optimize=True)
-    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
-    prompt = (
-        "اقرأ هذه الصفحة من مستند قضائي يمني وانسخ النص العربي حرفياً قدر الإمكان. "
-        "حافظ على ترتيب الأسطر والأرقام والتواريخ وأرقام المواد وأسماء الأطراف. "
-        "لا تلخص ولا تستنتج ولا تضف أي كلمة غير ظاهرة. ضع [غير مقروء] فقط عند تعذر "
-        "تمييز جزء من النص. أعد النص المستخرج فقط."
-    )
-    payload = {
-        "contents": [{
-            "parts": [
-                {"text": prompt},
-                {"inline_data": {"mime_type": "image/jpeg", "data": encoded}},
-            ]
-        }],
-        "generationConfig": {"temperature": 0, "maxOutputTokens": 8192},
-    }
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{settings.gemini_ocr_model}:generateContent"
-    )
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "x-goog-api-key": settings.gemini_api_key,
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=settings.gemini_ocr_timeout_seconds) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        # Google's response body contains the actionable API error. Never log
-        # request headers, URL parameters, or credentials.
-        try:
-            raw_error = exc.read(2048).decode("utf-8", errors="replace")
-            parsed_error = json.loads(raw_error) if raw_error else {}
-            detail = (
-                (parsed_error.get("error") or {}).get("message")
-                if isinstance(parsed_error, dict)
-                else None
-            )
-        except Exception:
-            detail = None
-        detail = " ".join(str(detail or "").split())[:400]
-        message = f"Gemini Vision OCR returned HTTP {exc.code}"
-        if detail:
-            message += f": {detail}"
-        raise RuntimeError(message) from None
-    candidates = result.get("candidates") or []
-    parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
-    text = "\n".join(str(part.get("text", "")) for part in parts if part.get("text"))
-    if not text.strip():
-        raise RuntimeError("Gemini Vision OCR returned no text")
-    return text
-
-
 def _ocr_image(image: object) -> str:
-    """Run the configured primary OCR engine, then local fallbacks."""
+    """Use Cloudflare Workers AI first, then local Tesseract when installed."""
     remote_error: Exception | None = None
 
-    # A dedicated local vision model (Nuqta) can be selected as primary.
-    # This is important on the self-hosted stack, whose API container also has
-    # Tesseract installed for compatibility and emergency fallback.
+    # Cloudflare Workers AI is the hosted primary engine.
+    # A local Tesseract installation remains an optional fallback for self-hosted deployments.
     if _remote_ocr_available():
         try:
             text = _remote_ocr_image(image)
@@ -301,33 +222,17 @@ def _ocr_image(image: object) -> str:
         except Exception as exc:
             logger.warning("Tesseract OCR failed; trying secondary OCR: %s", exc)
 
-    # Do not call the private worker as an automatic secondary fallback.
-    # On scanned multi-page PDFs, a cold/unavailable worker multiplied its
-    # timeout by the page count before Gemini Vision could be reached.
-    # It remains available when explicitly configured as the primary engine.
-    if _gemini_available():
-        try:
-            return _gemini_ocr_image(image)
-        except Exception as gemini_error:
-            if remote_error is not None:
-                raise RuntimeError(
-                    "فشل محرّكا OCR؛ الخدمة الخاصة: "
-                    f"{str(remote_error)[:250]}؛ Gemini Vision: {str(gemini_error)[:250]}"
-                ) from None
-            raise
-
     if remote_error is not None:
         raise RuntimeError(
-            f"فشلت خدمة OCR الخاصة ولا يوجد بديل Gemini مضبوط: {remote_error}"
+            f"تعذر تشغيل OCR على Cloudflare ولم يتوفر Tesseract محلي: {remote_error}"
         ) from None
-    raise RuntimeError("لا يوجد محرّك OCR متاح على الخادم")
+    raise RuntimeError("لا يوجد محرّك OCR متاح: يلزم Cloudflare Workers AI أو Tesseract محلياً")
 
 def _remote_ocr_image(image: object) -> str:
-    """Send one rasterized page to the private, stateless Docker OCR worker."""
+    """Send one rasterized page to the authenticated Cloudflare Workers AI OCR route."""
     import json
     import urllib.error
     import urllib.request
-    import uuid
 
     from PIL import Image
 
@@ -335,38 +240,30 @@ def _remote_ocr_image(image: object) -> str:
     prepared = image.convert("RGB") if getattr(image, "mode", "RGB") != "RGB" else image.copy()
     try:
         prepared.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
-        prepared.save(buffer, format="PNG", optimize=True)
+        prepared.save(buffer, format="JPEG", quality=88, optimize=True)
     finally:
         prepared.close()
-    boundary = "ocr-" + uuid.uuid4().hex
-    body = (
-        f"--{boundary}\r\n"
-        'Content-Disposition: form-data; name="file"; filename="page.png"\r\n'
-        "Content-Type: image/png\r\n\r\n"
-    ).encode("ascii") + buffer.getvalue() + f"\r\n--{boundary}--\r\n".encode("ascii")
-    base = str(settings.ocr_service_url).rstrip("/")
+    base = str(settings.intake_queue_worker_url).rstrip("/")
     request = urllib.request.Request(
-        base + "/v1/ocr",
-        data=body,
+        base + "/ocr-image",
+        data=buffer.getvalue(),
         headers={
-            "Authorization": f"Bearer {settings.ocr_service_token}",
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Authorization": f"Bearer {settings.intake_queue_token}",
+            "Content-Type": "image/jpeg",
         },
         method="POST",
     )
     try:
-        # Honour the configured OCR budget (Nuqta vision inference can take
-        # tens of seconds per page) while keeping each serverless request bounded.
         timeout = min(max(float(settings.ocr_service_timeout_seconds), 1.0), 60.0)
         with urllib.request.urlopen(request, timeout=timeout) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"خدمة OCR الخاصة أعادت HTTP {exc.code}") from None
+        raise RuntimeError(f"Cloudflare Workers AI OCR returned HTTP {exc.code}") from None
     except Exception as exc:
-        raise RuntimeError(f"تعذر الاتصال بخدمة OCR الخاصة: {type(exc).__name__}") from None
+        raise RuntimeError(f"تعذر الاتصال بمحرك OCR على Cloudflare: {type(exc).__name__}") from None
     text = payload.get("text") if isinstance(payload, dict) else None
     if not isinstance(text, str):
-        raise RuntimeError("استجابة خدمة OCR الخاصة غير صالحة")
+        raise RuntimeError("استجابة OCR من Cloudflare غير صالحة")
     return text
 
 
@@ -545,7 +442,7 @@ def _ocr_pdf_page(
         return _clean_page_text(_ocr_image(image))
     except Exception as exc:
         # Preserve the actionable provider error (not credentials) for the
-        # intake response; a Gemini HTTP 429 must not become a generic blank page.
+        # intake response; a Cloudflare Workers AI failure must not become a generic blank page.
         message = " ".join(str(exc).split())[:400]
         logger.warning("pdf page OCR failed: %s", message)
         if errors is not None and message:
@@ -569,7 +466,7 @@ def _extract_image(data: bytes, result: ExtractionResult) -> None:
         return
     if not _ocr_available():
         result.error = (
-            "لا يوجد محرّك OCR جاهز على الخادم؛ يلزم Tesseract مع اللغة العربية أو GEMINI_API_KEY."
+            "لا يوجد محرّك OCR جاهز؛ يلزم اتصال Cloudflare Workers AI أو تثبيت Tesseract العربي محلياً."
         )
         return
     from PIL import Image
@@ -740,7 +637,7 @@ def render_pdf_pages_for_queue(data: bytes, *, dpi: int = 180, max_pages: int = 
 def ocr_page_image_bytes(data: bytes) -> str:
     """Transcribe one queue-rendered PNG with local Tesseract only.
 
-    This deliberately bypasses remote OCR and Gemini fallbacks: the asynchronous
+    This deliberately bypasses remote OCR and Cloudflare Workers AI fallbacks: the asynchronous
     Cloudflare intake path has one deterministic, open-source OCR engine.
     """
     if not settings.ocr_enabled:

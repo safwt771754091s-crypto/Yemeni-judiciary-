@@ -748,21 +748,11 @@ def build_llm_provider() -> LLMProvider:
             OpenAIProvider(base_url=settings.llm_base_url, name="openai_compatible"),
             "openai_compatible",
         )
-    if provider == "gemini":
-        if not settings.gemini_api_key:
-            raise LLMError("LLM_PROVIDER=gemini يتطلب GEMINI_API_KEY")
-        return _maybe_with_fallback(
-            OpenAIProvider(
-                base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-                name="gemini",
-                api_key=settings.gemini_api_key,
-                model=settings.gemini_llm_model,
-            ),
-            "gemini",
-        )
     if provider == "anthropic":
         return _maybe_with_fallback(AnthropicProvider(), "anthropic")
-    return MockLLMProvider()
+    if provider == "mock":
+        return MockLLMProvider()
+    raise LLMError(f"Unsupported LLM_PROVIDER: {provider}")
 
 
 class FallbackLLMProvider:

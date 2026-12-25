@@ -1,114 +1,97 @@
-# Cloudflare-only case intake and OCR runtime
+# Yemeni Judiciary: Vercel + Neon + Cloudflare runtime
 
 ## Target architecture
 
-The public intake API and all file-processing code run in Cloudflare:
+The production architecture is limited to the three services selected for this platform:
 
-1. The existing Vercel deployment serves the browser UI only. The intake page points its
-   API calls to `https://yemeni-judiciary-api.albyysks.workers.dev`.
-2. The browser asks the Cloudflare FastAPI Container API for a short-lived R2 upload URL,
-   then uploads the file bytes directly from the browser to the private R2 bucket.
-3. The browser sends only the owner-scoped R2 object key to the Cloudflare API.
-4. The FastAPI application runs in a Cloudflare Container. It reads the PDF from R2,
-   renders pages, stores page images in R2, and registers a job in Neon PostgreSQL.
-5. The existing `yemeni-judiciary-intake` Worker sends page tasks to the existing
-   `judiciary-intake-pages` Queue and dispatches each rendered page to the Cloudflare API Container for local Arabic Tesseract OCR.
-6. The queue Worker posts the page PNG to the authenticated `/api/v1/internal/intake-jobs/ocr`
-   endpoint. Tesseract runs inside the Cloudflare API Container and the endpoint persists
-   extracted text and job state in Neon.
-7. The browser polls the Cloudflare API for progress and extracted text.
+1. **Vercel** hosts the FastAPI application and browser UI. It handles authentication, owner-scoped intake jobs, PDF page rendering with PyMuPDF, job status, and secure callbacks.
+2. **Neon PostgreSQL** stores users, cases, legal data, durable intake jobs, per-page OCR checkpoints, and extracted text.
+3. **Cloudflare** provides the private R2 bucket, Queue, intake Worker, and Workers AI inference.
 
-**Vercel must never receive PDF bytes, page images, OCR work, or intake API requests.**
-It is only the temporary static UI host in this migration phase.
+There is no Cloudflare API Container, Render OCR service, Gemini dependency, or separately managed Linux server in this design.
 
-## Cloudflare resources already present
+## Existing Cloudflare resources
 
-- Account Workers subdomain: `albyysks`.
-- Existing intake Worker: `yemeni-judiciary-intake`.
-- Existing private R2 bucket: `yemeni-judiciary-files`.
-- Existing queue: `judiciary-intake-pages`.
-- No Workers AI binding is required by the intake Worker.
+- Intake Worker: `yemeni-judiciary-intake`
+- Private R2 bucket: `yemeni-judiciary-files`
+- Queue: `judiciary-intake-pages`
+- Workers AI binding: `AI`
+- OCR model: `@cf/moondream/moondream3.1-9B-A2B`
 
-Do not create duplicate buckets or queues and do not replace the existing intake Worker.
+Keep the existing bucket and queue. Do not create duplicates.
 
-## New API Worker and Container
+## Worker configuration
 
-The root `wrangler.jsonc` defines `yemeni-judiciary-api`. It builds the repository
-Dockerfile into a Cloudflare Container, with a singleton Durable Object routing API
-requests to FastAPI on port 8000. The initial instance is `standard-1` (4 GiB RAM).
-The container needs outbound Internet access to Neon and the R2 S3 endpoint.
+Encrypted secrets:
 
-## API Worker secrets
+- `INTAKE_QUEUE_TOKEN`: must match the Vercel environment variable.
+- `VERCEL_AUTOMATION_BYPASS_SECRET`: optional for protected Preview callbacks only.
 
-Set these as encrypted secrets in the `yemeni-judiciary-api` Worker:
+Non-secret variable:
 
+- `INTAKE_CALLBACK_URL`: exact approved HTTPS Vercel origin. Use the production custom domain for production and the matching branch hostname for Preview.
+
+The Worker validates the callback hostname against the Yemeni Judiciary Vercel project. It sends the Vercel Preview bypass header only when the optional bypass secret is present.
+
+Required bindings:
+
+- `AI` — Cloudflare Workers AI.
+- `INTAKE_FILES` — existing private R2 bucket.
+- `INTAKE_QUEUE` — existing queue producer and consumer.
+
+## Vercel environment
+
+Required for the asynchronous pipeline:
+
+- `INTAKE_QUEUE_WORKER_URL=https://yemeni-judiciary-intake.albyysks.workers.dev`
+- `INTAKE_QUEUE_TOKEN` — same encrypted value as the Worker.
 - `NEON_DATABASE_URL`
-- `JWT_SECRET`
-- `OWNER_PASSWORD`
-- `JUDICIARY_R2_ACCESS_KEY_ID`
-- `JUDICIARY_R2_SECRET_ACCESS_KEY`
-- `JUDICIARY_R2_ENDPOINT`
-- `INTAKE_QUEUE_TOKEN`
+- Existing R2 upload credentials/settings used by the current storage adapter.
 
 Optional:
 
-- `OWNER_EMAIL`, `OWNER_USERNAME`
-- `INTAKE_CALLBACK_TOKEN` (if set, it must match the token used by the intake Worker)
-- `LLM_API_KEY`, `LLM_BASE_URL`
+- `INTAKE_CALLBACK_TOKEN` — if configured, it must match the Worker callback token.
+- `VERCEL_AUTOMATION_BYPASS_SECRET` remains on the Worker only; do not expose it to browser code.
 
-The queue Worker secret `INTAKE_QUEUE_TOKEN` must match the API Worker secret exactly.
-Do not paste secret values into source files, pull requests, or chat.
+Never print or commit secret values.
 
-## Existing intake Worker configuration
+## End-to-end data flow
 
-Set the existing `yemeni-judiciary-intake` Worker variable:
+1. The browser authenticates with the Vercel FastAPI API.
+2. The API creates a short-lived owner-scoped upload authorization. The browser uploads the PDF directly to Cloudflare R2 through the intake Worker.
+3. Vercel stores the owner-scoped object reference and creates an `intake_jobs` row in Neon.
+4. Vercel submits a PDF job to the existing Cloudflare Queue.
+5. The queue consumer calls Vercel's authenticated `/api/v1/internal/intake-jobs/render` endpoint. Vercel reads the source PDF from R2, renders up to the configured page limit with PyMuPDF, and stores page PNGs in R2.
+6. The Worker registers the page count in Neon through Vercel and enqueues individual page messages.
+7. The Worker fetches each PNG from R2 and calls the Moondream 3.1 model using the Workers AI binding. The prompt requests verbatim Arabic transcription and explicitly forbids summaries or invented text.
+8. The Worker posts the transcription to Vercel's authenticated `/api/v1/internal/intake-jobs/page` endpoint.
+9. Vercel persists the text and page/job status in Neon. The browser polls the owner-scoped status endpoint and displays the extracted text and any page errors.
 
-- `INTAKE_CALLBACK_URL=https://yemeni-judiciary-api.albyysks.workers.dev`
+The `/ocr-image` Worker endpoint provides the same authenticated Workers AI OCR for single-image uploads. The legacy Render OCR URL and Gemini Vision fallback are not used.
 
-Its encrypted `INTAKE_QUEUE_TOKEN` must match the API Worker token. The Worker source
-rejects callback hosts ending in `.vercel.app`.
+## Readiness contract
 
-## API Worker non-secret variables
+The intake Worker is ready only when all of the following are true:
 
-The root Wrangler config sets:
+- Queue binding exists.
+- R2 binding exists.
+- Workers AI binding exists.
+- Shared authentication secret exists.
+- Callback URL is HTTPS and belongs to the approved Yemeni Judiciary Vercel project.
+- OCR dispatch identifies `cloudflare-workers-ai-moondream`.
 
-- `APP_ENV=production`
-- `CANONICAL_HOST=yemeni-judiciary-api.albyysks.workers.dev`
-- `CORS_ALLOWED_ORIGINS` to the exact approved frontend origins
-- `INTAKE_QUEUE_WORKER_URL=https://yemeni-judiciary-intake.albyysks.workers.dev`
-- `JUDICIARY_R2_BUCKET=yemeni-judiciary-files`
-- OCR and upload limits
+The Vercel readiness endpoint must treat this Worker result as the hosted OCR dependency. A configured but unreachable worker is degraded, never ready.
 
-Review the production and staging frontend origins before deployment. Never use wildcard
-CORS with bearer-token access.
+## Verification gates
 
-## Deployment and verification
+Before production activation:
 
-1. Deploy the API Worker as a separate Cloudflare Worker. Do not change Vercel production
-   routing yet.
-2. Set the API Worker secrets and verify `/_cloudflare/health` and
-   `/api/v1/health/ready`.
-3. Verify Neon is connected, R2 is configured, and the SQL migration
-   `011_intake_jobs.sql` is applied.
-4. Set the existing intake Worker's `INTAKE_CALLBACK_URL` to the Cloudflare API hostname.
-   Remove any Vercel callback URL or bypass secret from its active configuration.
-5. Set the API base URL in the intake page to the Cloudflare API hostname.
-6. Upload a scanned Arabic PDF. Confirm:
-   - Browser upload PUT goes directly to R2.
-   - API requests go to the Cloudflare API Worker.
-   - PDF rendering and page-image storage occur inside Cloudflare.
-   - Queue dispatches PNG pages to the Cloudflare API Container; Tesseract OCR runs there.
-   - Job state and extracted text persist in Neon.
-   - No request containing file bytes or OCR text is sent to Vercel.
-7. Verify partial-page failures, retries, duplicate callbacks, job ownership isolation,
-   and re-opening the intake page while a job is processing.
+1. Deploy a Vercel Preview from the work branch.
+2. Deploy/test the Worker version with AI, R2, and Queue bindings without replacing production traffic prematurely.
+3. Set matching preview secrets and callback origin.
+4. Confirm the Worker `/health` response is ready.
+5. Upload a small scanned Arabic court PDF.
+6. Verify R2 upload, PDF rendering, queue delivery, Workers AI OCR, authenticated callback, Neon persistence, and visible text in the UI.
+7. Test duplicate delivery, retries, blank-page failure, page ownership, and re-opening the job after refresh.
 
-## Important limitations
-
-- Cloudflare Containers require a Workers Paid plan and are billed while active.
-- The initial API Container is a single instance; it is not yet a horizontally scaled OCR
-  worker pool.
-- The current legal reasoning provider configuration is separate from the Workers AI OCR
-  binding. Do not claim that legal judgment generation is fully migrated until the legal
-  LLM provider is configured and validated on Cloudflare.
-- Do not remove the Vercel UI host until a separate static UI hosting decision is made.
+Only after those gates pass should the production Worker callback and Vercel production configuration be changed.

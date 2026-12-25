@@ -1,4 +1,4 @@
-"""Tests for the authenticated remote Arabic OCR transport."""
+"""Tests for the authenticated Cloudflare Workers AI Arabic OCR transport."""
 from __future__ import annotations
 
 import json
@@ -9,10 +9,14 @@ from app.core.config import settings
 from app.services import document_extraction
 
 
-def test_remote_ocr_posts_image_with_bearer_auth(monkeypatch):
-    monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
-    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
+def _configure_worker(monkeypatch):
+    monkeypatch.setattr(settings, "intake_queue_worker_url", "https://yemeni-judiciary-intake.albyysks.workers.dev")
+    monkeypatch.setattr(settings, "intake_queue_token", "test-token")
     monkeypatch.setattr(settings, "ocr_service_timeout_seconds", 7)
+
+
+def test_remote_ocr_posts_jpeg_to_cloudflare_worker_with_bearer_auth(monkeypatch):
+    _configure_worker(monkeypatch)
     captured = {}
 
     class Response:
@@ -23,7 +27,7 @@ def test_remote_ocr_posts_image_with_bearer_auth(monkeypatch):
             return None
 
         def read(self):
-            return json.dumps({"text": "محكمة مأرب"}).encode()
+            return json.dumps({"text": "محكمة مأرب", "engine": "cloudflare-workers-ai-moondream"}).encode()
 
     def fake_urlopen(request, timeout):
         captured["url"] = request.full_url
@@ -41,16 +45,15 @@ def test_remote_ocr_posts_image_with_bearer_auth(monkeypatch):
         image.close()
 
     assert text == "محكمة مأرب"
-    assert captured["url"] == "https://private-ocr.example/v1/ocr"
+    assert captured["url"] == "https://yemeni-judiciary-intake.albyysks.workers.dev/ocr-image"
     assert captured["authorization"] == "Bearer test-token"
-    assert "multipart/form-data" in captured["content_type"]
-    assert b"filename=\"page.png\"" in captured["body"]
+    assert captured["content_type"] == "image/jpeg"
+    assert captured["body"].startswith(b"\xff\xd8")
     assert captured["timeout"] == 7
 
 
-def test_remote_ocr_timeout_allows_slow_vision_inference(monkeypatch):
-    monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
-    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
+def test_remote_ocr_timeout_is_bounded_to_sixty_seconds(monkeypatch):
+    _configure_worker(monkeypatch)
     monkeypatch.setattr(settings, "ocr_service_timeout_seconds", 300)
     captured = {}
 
@@ -78,31 +81,27 @@ def test_remote_ocr_timeout_allows_slow_vision_inference(monkeypatch):
     assert captured["timeout"] == 60
 
 
-def test_remote_ocr_is_counted_as_available_engine(monkeypatch):
+def test_cloudflare_workers_ai_is_reported_as_available_engine(monkeypatch):
     monkeypatch.setattr(settings, "ocr_enabled", True)
-    monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
-    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
+    _configure_worker(monkeypatch)
     monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: False)
-    monkeypatch.setattr(document_extraction, "_gemini_available", lambda: False)
     monkeypatch.setattr(
         document_extraction,
         "_remote_ocr_health",
-        lambda: {"configured": True, "available": True, "model_available": True},
+        lambda: {"configured": True, "available": True, "engine": "cloudflare-workers-ai-moondream"},
     )
 
     status = document_extraction.ocr_status()
 
     assert status["available"] is True
-    assert "private-ocr" in status["engines"]
-    assert status["remote_service"]["model_available"] is True
+    assert status["engines"] == ["cloudflare-workers-ai"]
+    assert status["provider"] == "cloudflare-workers-ai"
 
 
-def test_configured_but_unreachable_remote_ocr_is_not_reported_available(monkeypatch):
+def test_configured_but_unreachable_cloudflare_worker_is_not_ready(monkeypatch):
     monkeypatch.setattr(settings, "ocr_enabled", True)
-    monkeypatch.setattr(settings, "ocr_service_url", "http://nuqta-ocr:8080")
-    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
+    _configure_worker(monkeypatch)
     monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: False)
-    monkeypatch.setattr(document_extraction, "_gemini_available", lambda: False)
     monkeypatch.setattr(
         document_extraction,
         "_remote_ocr_health",
@@ -113,88 +112,51 @@ def test_configured_but_unreachable_remote_ocr_is_not_reported_available(monkeyp
 
     assert status["available"] is False
     assert status["engines"] == []
-    assert status["configured_engines"] == ["private-ocr (غير مستجيب)"]
+    assert status["configured_engines"] == ["cloudflare-workers-ai (غير مستجيب)"]
 
 
-def test_remote_ocr_failure_falls_back_to_gemini(monkeypatch):
-    monkeypatch.setattr(settings, "ocr_remote_primary", True)
-    monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
-    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
-    monkeypatch.setattr(settings, "gemini_api_key", "configured")
+def test_cloudflare_ocr_failure_does_not_fall_back_to_gemini(monkeypatch):
+    _configure_worker(monkeypatch)
     monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: False)
     monkeypatch.setattr(
         document_extraction, "_remote_ocr_image",
-        lambda image: (_ for _ in ()).throw(TimeoutError("remote timed out")),
+        lambda image: (_ for _ in ()).throw(TimeoutError("worker timed out")),
     )
-    calls = []
-    monkeypatch.setattr(
-        document_extraction, "_gemini_ocr_image",
-        lambda image: calls.append(image) or "نص عربي مستخرج من المستند",
-    )
-
-    result = document_extraction._ocr_image("page-image")
-
-    assert result == "نص عربي مستخرج من المستند"
-    assert calls == ["page-image"]
-
-
-def test_remote_ocr_and_gemini_fail_with_both_diagnostics(monkeypatch):
-    monkeypatch.setattr(settings, "ocr_remote_primary", True)
-    monkeypatch.setattr(settings, "ocr_service_url", "https://private-ocr.example")
-    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
-    monkeypatch.setattr(settings, "gemini_api_key", "configured")
-    monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: False)
-    monkeypatch.setattr(
-        document_extraction, "_remote_ocr_image",
-        lambda image: (_ for _ in ()).throw(TimeoutError("remote timed out")),
-    )
-    monkeypatch.setattr(
-        document_extraction, "_gemini_ocr_image",
-        lambda image: (_ for _ in ()).throw(RuntimeError("Gemini quota exceeded")),
-    )
+    assert not hasattr(document_extraction, "_gemini_ocr_image")
 
     try:
         document_extraction._ocr_image("page-image")
     except RuntimeError as exc:
-        assert "remote timed out" in str(exc)
-        assert "Gemini quota exceeded" in str(exc)
+        assert "worker timed out" in str(exc)
     else:
-        raise AssertionError("both provider failures must be visible")
+        raise AssertionError("unavailable Cloudflare OCR must fail visibly")
 
 
-def test_remote_ocr_primary_precedes_local_tesseract(monkeypatch):
-    monkeypatch.setattr(settings, "ocr_remote_primary", True)
-    monkeypatch.setattr(settings, "ocr_service_url", "http://nuqta-ocr:8080")
-    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
+def test_cloudflare_workers_ai_precedes_local_tesseract(monkeypatch):
+    _configure_worker(monkeypatch)
     monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: True)
-    monkeypatch.setattr(document_extraction, "_gemini_available", lambda: False)
     calls = []
     monkeypatch.setattr(
         document_extraction, "_remote_ocr_image",
-        lambda image: calls.append("nuqta") or "نص قضائي قرأه نموذج نقطة",
+        lambda image: calls.append("cloudflare") or "نص قضائي قرأه نموذج الرؤية",
     )
     monkeypatch.setattr(
         "pytesseract.image_to_string",
-        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("Tesseract must not run first")),
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("Cloudflare must run first")),
     )
 
-    result = document_extraction._ocr_image("page-image")
-
-    assert result == "نص قضائي قرأه نموذج نقطة"
-    assert calls == ["nuqta"]
+    assert document_extraction._ocr_image("page-image") == "نص قضائي قرأه نموذج الرؤية"
+    assert calls == ["cloudflare"]
 
 
-def test_remote_primary_failure_uses_local_tesseract(monkeypatch):
-    monkeypatch.setattr(settings, "ocr_remote_primary", True)
-    monkeypatch.setattr(settings, "ocr_service_url", "http://nuqta-ocr:8080")
-    monkeypatch.setattr(settings, "ocr_service_token", "test-token")
-    monkeypatch.setattr(settings, "gemini_api_key", None)
+def test_cloudflare_failure_uses_local_tesseract_when_available(monkeypatch):
+    _configure_worker(monkeypatch)
     monkeypatch.setattr(document_extraction, "_tesseract_available", lambda: True)
-    monkeypatch.setattr(document_extraction, "_remote_ocr_image",
-                        lambda image: (_ for _ in ()).throw(TimeoutError("Nuqta offline")))
-    fallback_text = "هذا نص عربي تجريبي طويل بما يكفي لاختبار عمل محرك تيسراكت المحلي عند تعذر نموذج نقطة. " * 2
+    monkeypatch.setattr(
+        document_extraction, "_remote_ocr_image",
+        lambda image: (_ for _ in ()).throw(TimeoutError("Cloudflare unavailable")),
+    )
+    fallback_text = "هذا نص عربي تجريبي طويل بما يكفي لاختبار عمل محرك تيسراكت المحلي عند تعذر محرك الرؤية. " * 2
     monkeypatch.setattr("pytesseract.image_to_string", lambda *args, **kwargs: fallback_text)
 
-    result = document_extraction._ocr_image("page-image")
-
-    assert result == fallback_text
+    assert document_extraction._ocr_image("page-image") == fallback_text

@@ -3,6 +3,9 @@ main = "src/index.ts"
 compatibility_date = "2026-12-22"
 workers_dev = true
 
+[ai]
+binding = "AI"
+
 [[queues.producers]]
 binding = "INTAKE_QUEUE"
 queue = "judiciary-intake-pages"
@@ -20,7 +23,8 @@ bucket_name = "yemeni-judiciary-files"
 # Configure these as encrypted Worker secrets, never as plaintext in this file:
 # INTAKE_QUEUE_TOKEN
 #
-# Non-secret variable to configure in the Worker environment:
-# INTAKE_CALLBACK_URL = https://yemeni-judiciary-api.albyysks.workers.dev
+# Non-secret variable: INTAKE_CALLBACK_URL must be the approved HTTPS Vercel origin.
+# Production: https://yemeni-judiciary.vercel.app
+# Preview: the exact Yemeni Judiciary Git branch hostname.
 
 
