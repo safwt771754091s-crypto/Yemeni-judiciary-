@@ -48,7 +48,7 @@ def test_remote_ocr_posts_jpeg_to_cloudflare_worker_with_bearer_auth(monkeypatch
     assert captured["url"] == "https://yemeni-judiciary-intake.albyysks.workers.dev/ocr-image"
     assert captured["authorization"] == "Bearer test-token"
     assert captured["content_type"] == "image/jpeg"
-    assert captured["body"].startswith(b"\\xff\\xd8")
+    assert captured["body"].startswith(b"\xff\xd8")
     assert captured["timeout"] == 7
 
 
