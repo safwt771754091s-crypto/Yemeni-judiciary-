@@ -190,86 +190,12 @@ def ocr_status() -> dict[str, object]:
     }
 
 
-def _gemini_ocr_image(image: object) -> str:
-    """Transcribe a scanned court page with Gemini Vision (server-side only)."""
-    import base64
-    import json
-    import urllib.error
-    import urllib.request
-
-    from PIL import Image
-
-    if not settings.gemini_api_key:
-        raise RuntimeError("Gemini OCR is not configured")
-    prepared = image.convert("RGB") if getattr(image, "mode", "RGB") != "RGB" else image.copy()
-    prepared.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
-    buffer = io.BytesIO()
-    prepared.save(buffer, format="JPEG", quality=88, optimize=True)
-    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
-    prompt = (
-        "اقرأ هذه الصفحة من مستند قضائي يمني وانسخ النص العربي حرفياً قدر الإمكان. "
-        "حافظ على ترتيب الأسطر والأرقام والتواريخ وأرقام المواد وأسماء الأطراف. "
-        "لا تلخص ولا تستنتج ولا تضف أي كلمة غير ظاهرة. ضع [غير مقروء] فقط عند تعذر "
-        "تمييز جزء من النص. أعد النص المستخرج فقط."
-    )
-    payload = {
-        "contents": [{
-            "parts": [
-                {"text": prompt},
-                {"inline_data": {"mime_type": "image/jpeg", "data": encoded}},
-            ]
-        }],
-        "generationConfig": {"temperature": 0, "maxOutputTokens": 8192},
-    }
-    url = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{settings.gemini_ocr_model}:generateContent"
-    )
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "x-goog-api-key": settings.gemini_api_key,
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=settings.gemini_ocr_timeout_seconds) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        # Google's response body contains the actionable API error. Never log
-        # request headers, URL parameters, or credentials.
-        try:
-            raw_error = exc.read(2048).decode("utf-8", errors="replace")
-            parsed_error = json.loads(raw_error) if raw_error else {}
-            detail = (
-                (parsed_error.get("error") or {}).get("message")
-                if isinstance(parsed_error, dict)
-                else None
-            )
-        except Exception:
-            detail = None
-        detail = " ".join(str(detail or "").split())[:400]
-        message = f"Gemini Vision OCR returned HTTP {exc.code}"
-        if detail:
-            message += f": {detail}"
-        raise RuntimeError(message) from None
-    candidates = result.get("candidates") or []
-    parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
-    text = "\n".join(str(part.get("text", "")) for part in parts if part.get("text"))
-    if not text.strip():
-        raise RuntimeError("Gemini Vision OCR returned no text")
-    return text
-
-
 def _ocr_image(image: object) -> str:
-    """Run the configured primary OCR engine, then local fallbacks."""
+    """Use Cloudflare Workers AI first, then local Tesseract when installed."""
     remote_error: Exception | None = None
 
-    # A dedicated local vision model (Nuqta) can be selected as primary.
-    # This is important on the self-hosted stack, whose API container also has
-    # Tesseract installed for compatibility and emergency fallback.
+    # Cloudflare Workers AI is the hosted primary engine.
+    # A local Tesseract installation remains an optional fallback for self-hosted deployments.
     if _remote_ocr_available():
         try:
             text = _remote_ocr_image(image)
