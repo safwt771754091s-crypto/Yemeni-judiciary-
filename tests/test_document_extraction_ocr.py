@@ -165,12 +165,12 @@ class TestPdfOcrFallback:
 
 
 class TestShortTesseractResults:
-    def test_short_nonempty_ocr_is_preserved_for_image_uploads(self, monkeypatch):
+    def test_short_nonempty_local_ocr_is_preserved_for_image_uploads(self, monkeypatch):
         from app.core.config import settings
         from app.services import document_extraction as extraction
 
-        monkeypatch.setattr(settings, "ocr_remote_primary", False)
-        monkeypatch.setattr(settings, "gemini_api_key", None)
+        monkeypatch.setattr(settings, "intake_queue_worker_url", None)
+        monkeypatch.setattr(settings, "intake_queue_token", None)
         monkeypatch.setattr(settings, "pdf_text_min_chars", 80)
         monkeypatch.setattr(extraction, "_tesseract_available", lambda: True)
         monkeypatch.setattr(
@@ -178,54 +178,37 @@ class TestShortTesseractResults:
             lambda *args, **kwargs: "رقم ١٢",
         )
 
-        # The minimum length is a PDF page-quality threshold, not a reason
-        # to discard a legitimate short image transcription.
         assert extraction._ocr_image(object()) == "رقم ١٢"
 
 
-class TestGeminiVisionFallback:
-    def test_gemini_is_used_when_tesseract_is_missing(self, monkeypatch):
+class TestNoGeminiFallback:
+    def test_gemini_key_does_not_count_as_an_ocr_engine(self, monkeypatch):
         from app.core.config import settings
         from app.services import document_extraction as extraction
 
-        monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+        monkeypatch.setattr(settings, "gemini_api_key", "legacy-key")
+        monkeypatch.setattr(settings, "intake_queue_worker_url", None)
+        monkeypatch.setattr(settings, "intake_queue_token", None)
+        monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
+
+        assert extraction._ocr_available() is False
+        status = extraction.ocr_status()
+        assert status["available"] is False
+        assert "gemini-vision" not in status["engines"]
+
+    def test_gemini_is_never_called_as_an_automatic_fallback(self, monkeypatch):
+        from app.core.config import settings
+        from app.services import document_extraction as extraction
+
+        monkeypatch.setattr(settings, "gemini_api_key", "legacy-key")
+        monkeypatch.setattr(settings, "intake_queue_worker_url", None)
+        monkeypatch.setattr(settings, "intake_queue_token", None)
         monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
         monkeypatch.setattr(
             extraction,
             "_gemini_ocr_image",
-            lambda image: "المحكمة الابتدائية - حكم مدني",
+            lambda image: (_ for _ in ()).throw(AssertionError("Gemini must not be called")),
         )
 
-        assert extraction._ocr_available() is True
-        assert extraction._ocr_image(object()) == "المحكمة الابتدائية - حكم مدني"
-        status = extraction.ocr_status()
-        assert status["available"] is True
-        assert "gemini-vision" in status["engines"]
-
-    def test_gemini_is_not_claimed_without_a_key(self, monkeypatch):
-        from app.core.config import settings
-        from app.services import document_extraction as extraction
-
-        monkeypatch.setattr(settings, "gemini_api_key", None)
-        monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
-
-        assert extraction._ocr_available() is False
-        assert extraction.ocr_status()["available"] is False
-
-    def test_gemini_reads_a_scanned_pdf_page(self, monkeypatch):
-        from app.core.config import settings
-        from app.services import document_extraction as extraction
-
-        monkeypatch.setattr(settings, "gemini_api_key", "test-key")
-        monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
-        monkeypatch.setattr(
-            extraction, "_gemini_ocr_image", lambda image: ARABIC_FILING
-        )
-
-        data = TestPdfOcrFallback._pdf("", with_scan=True)
-        result = extraction.extract_from_bytes("gemini-scan.pdf", data)
-
-        assert result.ok is True
-        assert result.used_ocr is True
-        assert "المحكمة الابتدائية التجارية" in result.text
-        assert result.pages[0].method == "ocr"
+        with pytest.raises(RuntimeError, match="لا يوجد محرّك OCR متاح"):
+            extraction._ocr_image(object())
