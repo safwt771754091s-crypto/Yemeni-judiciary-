@@ -55,7 +55,7 @@ function callbackBase(env: Env): string {
   const host = callback.hostname.toLowerCase();
   const allowedHost = host === "yemeni-judiciary.vercel.app" ||
     host === "yemeni-judiciary-staging.vercel.app" ||
-    /^yemeni-judiciary-(?:staging-)?git-[a-z0-9-]+-safwt771754091s-crypto\\.vercel\\.app$/.test(host);
+    /^yemeni-judiciary-(?:staging-)?git-[a-z0-9-]+-safwt771754091s-crypto\.vercel\.app$/.test(host);
   if (callback.protocol !== "https:" || !allowedHost ||
       callback.username || callback.password || callback.search || callback.hash ||
       (callback.pathname !== "/" && callback.pathname !== "")) {
