@@ -49,7 +49,10 @@ async def _intake_worker_status() -> dict:
         return {"configured": False, "available": False}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(4.0, connect=2.0)) as client:
-            response = await client.get(f"{worker_url.rstrip('/')}/health")
+            response = await client.get(
+                f"{worker_url.rstrip('/')}/health/auth",
+                headers={"Authorization": f"Bearer {settings.intake_queue_token}"},
+            )
             if not response.is_success:
                 return {"configured": True, "available": False, "http_status": response.status_code}
             data = response.json()
