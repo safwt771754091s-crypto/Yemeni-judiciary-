@@ -35,7 +35,7 @@ class _Client:
 
 
 @pytest.mark.asyncio
-async def test_intake_readiness_accepts_configured_tesseract_worker(monkeypatch):
+async def test_intake_readiness_accepts_configured_cloudflare_ai_worker(monkeypatch):
     monkeypatch.setattr(health.settings, "intake_queue_worker_url", "https://worker.example")
     monkeypatch.setattr(health.settings, "intake_queue_token", "test-token")
     monkeypatch.setattr(health.httpx, "AsyncClient", _Client)
@@ -43,17 +43,18 @@ async def test_intake_readiness_accepts_configured_tesseract_worker(monkeypatch)
         "status": "ready",
         "queue_binding": True,
         "r2_binding": True,
+        "ai_binding": True,
         "auth_configured": True,
         "callback_configured": True,
         "callback_target_valid": True,
-        "ocr_dispatch": "cloudflare-api-tesseract",
+        "ocr_dispatch": "cloudflare-workers-ai-moondream",
     }
 
     result = await health._intake_worker_status()
 
     assert result["available"] is True
-    assert result["ocr_dispatch"] == "cloudflare-api-tesseract"
-    assert "ai_binding" not in result
+    assert result["ocr_dispatch"] == "cloudflare-workers-ai-moondream"
+    assert result["ai_binding"] is True
 
 
 @pytest.mark.asyncio
@@ -65,10 +66,11 @@ async def test_intake_readiness_rejects_missing_required_binding(monkeypatch):
         "status": "ready",
         "queue_binding": True,
         "r2_binding": True,
+        "ai_binding": True,
         "auth_configured": True,
         "callback_configured": False,
         "callback_target_valid": False,
-        "ocr_dispatch": "cloudflare-api-tesseract",
+        "ocr_dispatch": "cloudflare-workers-ai-moondream",
     }
 
     result = await health._intake_worker_status()
@@ -86,10 +88,11 @@ async def test_intake_readiness_rejects_invalid_callback_target(monkeypatch):
         "status": "ready",
         "queue_binding": True,
         "r2_binding": True,
+        "ai_binding": True,
         "auth_configured": True,
         "callback_configured": True,
         "callback_target_valid": False,
-        "ocr_dispatch": "cloudflare-api-tesseract",
+        "ocr_dispatch": "cloudflare-workers-ai-moondream",
     }
 
     result = await health._intake_worker_status()
