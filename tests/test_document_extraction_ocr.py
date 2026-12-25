@@ -186,7 +186,6 @@ class TestNoGeminiFallback:
         from app.core.config import settings
         from app.services import document_extraction as extraction
 
-        monkeypatch.setattr(settings, "gemini_api_key", "legacy-key")
         monkeypatch.setattr(settings, "intake_queue_worker_url", None)
         monkeypatch.setattr(settings, "intake_queue_token", None)
         monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
@@ -204,11 +203,7 @@ class TestNoGeminiFallback:
         monkeypatch.setattr(settings, "intake_queue_worker_url", None)
         monkeypatch.setattr(settings, "intake_queue_token", None)
         monkeypatch.setattr(extraction, "_tesseract_available", lambda: False)
-        monkeypatch.setattr(
-            extraction,
-            "_gemini_ocr_image",
-            lambda image: (_ for _ in ()).throw(AssertionError("Gemini must not be called")),
-        )
+        assert not hasattr(extraction, "_gemini_ocr_image")
 
         with pytest.raises(RuntimeError, match="لا يوجد محرّك OCR متاح"):
             extraction._ocr_image(object())
