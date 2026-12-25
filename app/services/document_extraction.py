@@ -9,7 +9,7 @@ Extraction strategy, per format:
 
 * PDF - the embedded text layer is used when it is substantial. Pages whose text
   layer is empty or tiny (a scanned page) are rendered at ``OCR_DPI`` and passed
-  to Tesseract with the Arabic model. This per-page decision matters: mixed
+  to the authenticated Cloudflare Workers AI vision OCR route. This per-page decision matters: mixed
   filings (a typed cover sheet stapled to scanned annexes) are common, and
   OCR-ing a page that already has good text only degrades it.
 * Images (png/jpg/tiff/bmp/webp) - OCR directly.
@@ -442,7 +442,7 @@ def _ocr_pdf_page(
         return _clean_page_text(_ocr_image(image))
     except Exception as exc:
         # Preserve the actionable provider error (not credentials) for the
-        # intake response; a Gemini HTTP 429 must not become a generic blank page.
+        # intake response; a Cloudflare Workers AI failure must not become a generic blank page.
         message = " ".join(str(exc).split())[:400]
         logger.warning("pdf page OCR failed: %s", message)
         if errors is not None and message:
@@ -637,7 +637,7 @@ def render_pdf_pages_for_queue(data: bytes, *, dpi: int = 180, max_pages: int = 
 def ocr_page_image_bytes(data: bytes) -> str:
     """Transcribe one queue-rendered PNG with local Tesseract only.
 
-    This deliberately bypasses remote OCR and Gemini fallbacks: the asynchronous
+    This deliberately bypasses remote OCR and Cloudflare Workers AI fallbacks: the asynchronous
     Cloudflare intake path has one deterministic, open-source OCR engine.
     """
     if not settings.ocr_enabled:
