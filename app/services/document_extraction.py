@@ -114,7 +114,11 @@ def _remote_ocr_health() -> dict[str, object]:
         return {"configured": False, "available": False}
 
     base = str(settings.intake_queue_worker_url).rstrip("/")
-    request = urllib.request.Request(base + "/health", method="GET")
+    request = urllib.request.Request(
+        base + "/health/auth",
+        headers={"Authorization": f"Bearer {settings.intake_queue_token}"},
+        method="GET",
+    )
     try:
         timeout = min(max(float(settings.ocr_service_timeout_seconds), 1.0), 3.0)
         with urllib.request.urlopen(request, timeout=timeout) as response:
