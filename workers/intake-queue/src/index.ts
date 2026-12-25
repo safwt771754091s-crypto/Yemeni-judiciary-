@@ -56,10 +56,14 @@ function callbackBase(env: Env): string {
   const allowedHost = host === "yemeni-judiciary.vercel.app" ||
     host === "yemeni-judiciary-staging.vercel.app" ||
     /^yemeni-judiciary-(?:staging-)?git-[a-z0-9-]+-safwt771754091s-crypto\.vercel\.app$/.test(host);
+  const productionHost = host === "yemeni-judiciary.vercel.app";
+  const stagingAlias = host === "yemeni-judiciary-staging.vercel.app";
+  const previewHost = !productionHost && !stagingAlias;
   if (callback.protocol !== "https:" || !allowedHost ||
       callback.username || callback.password || callback.search || callback.hash ||
-      (callback.pathname !== "/" && callback.pathname !== "")) {
-    throw new Error("INTAKE_CALLBACK_URL must be an approved HTTPS Yemeni Judiciary Vercel origin");
+      (callback.pathname !== "/" && callback.pathname !== "") ||
+      (previewHost && !env.VERCEL_AUTOMATION_BYPASS_SECRET)) {
+    throw new Error("INTAKE_CALLBACK_URL must be an approved HTTPS Vercel origin; Preview requires its bypass secret");
   }
   return callback.origin;
 }
@@ -412,7 +416,10 @@ async function processPage(message: IntakePageMessage, env: Env): Promise<void> 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/health") {
+    if (request.method === "GET" && (url.pathname === "/health" || url.pathname === "/health/auth")) {
+      if (url.pathname === "/health/auth" && !authorized(request, env.INTAKE_QUEUE_TOKEN)) {
+        return json({ status: "unauthorized" }, 401);
+      }
       let callbackTargetValid = false;
       try {
         callbackBase(env);
