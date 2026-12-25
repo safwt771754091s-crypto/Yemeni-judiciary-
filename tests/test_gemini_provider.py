@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from app.core.config import Settings, settings
+from app.core.config import Settings
 from app.core.errors import LLMError
 from app.llm import provider as provider_module
 
