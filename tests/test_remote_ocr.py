@@ -122,10 +122,7 @@ def test_cloudflare_ocr_failure_does_not_fall_back_to_gemini(monkeypatch):
         document_extraction, "_remote_ocr_image",
         lambda image: (_ for _ in ()).throw(TimeoutError("worker timed out")),
     )
-    monkeypatch.setattr(
-        document_extraction, "_gemini_ocr_image",
-        lambda image: (_ for _ in ()).throw(AssertionError("Gemini must not be called")),
-    )
+    assert not hasattr(document_extraction, "_gemini_ocr_image")
 
     try:
         document_extraction._ocr_image("page-image")
