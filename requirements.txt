@@ -34,4 +34,4 @@ openai==3.72.0
 anthropic==2.22.0
 
 # Cloudflare R2 (S3-compatible private object storage)
-boto3>=1.45.2,<2
+boto3>=1.45.8,<2
